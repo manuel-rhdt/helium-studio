@@ -221,6 +221,57 @@
   let pendingCompile = false;
   let lastPdf = null;
 
+  // umbruch runs as WebAssembly in a worker (render-worker.js), so rendering is entirely client-side.
+  // The worker is created on first use; one that crashed or hung is thrown away and replaced.
+  const RENDER_TIMEOUT_MS = 60_000;
+  let worker = null;
+  let rendererReady = false;
+  let nextRequest = 0;
+  const pending = new Map();
+
+  function stopWorker(reason) {
+    worker?.terminate();
+    worker = null;
+    rendererReady = false;
+    for (const [, settle] of pending) settle({ ok: false, error: reason, log: "", ms: 0 });
+    pending.clear();
+  }
+
+  function startWorker() {
+    const w = new Worker("render-worker.js", { type: "module" });
+    w.onmessage = ({ data }) => {
+      if (data.type === "ready") {
+        rendererReady = true;
+        return;
+      }
+      const settle = pending.get(data.id);
+      pending.delete(data.id);
+      if (data.crashed) stopWorker(data.error);
+      settle?.({ ok: Boolean(data.pdf), ...data });
+    };
+    // the script or the WebAssembly module could not be loaded (or the browser has no module workers)
+    w.onerror = (event) => {
+      if (w === worker) stopWorker(`Could not load the renderer${event.message ? `: ${event.message}` : ""}`);
+    };
+    return w;
+  }
+
+  function renderInWorker(html) {
+    return new Promise((resolve) => {
+      const id = ++nextRequest;
+      const timer = setTimeout(() => {
+        if (pending.has(id)) stopWorker(`Rendering took longer than ${RENDER_TIMEOUT_MS / 1000} s and was stopped`);
+      }, RENDER_TIMEOUT_MS);
+      pending.set(id, (result) => {
+        clearTimeout(timer);
+        resolve(result);
+      });
+      if (!rendererReady) setStatus("Loading the renderer…");
+      worker ??= startWorker();
+      worker.postMessage({ id, html });
+    });
+  }
+
   async function compile() {
     clearTimeout(autoTimer);
     if (compiling) {
@@ -232,28 +283,17 @@
     $("recompile-label").textContent = "Compiling…";
     setStatus("");
 
-    let result;
-    try {
-      const res = await fetch("/api/render", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ html: buildHtml() }),
-      });
-      const body = await res.json().catch(() => ({ error: `Server responded with ${res.status}` }));
-      result = { ok: res.ok && body.pdf, ...body };
-    } catch (err) {
-      result = { ok: false, error: `Could not reach the render function: ${err.message}` };
-    }
+    const result = await renderInWorker(buildHtml());
 
     if (result.ok) {
-      lastPdf = Uint8Array.from(atob(result.pdf), (c) => c.charCodeAt(0));
+      lastPdf = result.pdf;
       $("download").disabled = false;
       try {
         await renderPdf(lastPdf.slice());
         $("pdf-viewer").classList.remove("stale");
         setStatus(`Compiled in ${(result.ms / 1000).toFixed(2)} s`);
       } catch (err) {
-        result = { ok: false, error: `Could not display the PDF: ${err.message}`, log: result.log };
+        Object.assign(result, { ok: false, error: `Could not display the PDF: ${err.message}` });
       }
     }
     showLogs(result);
