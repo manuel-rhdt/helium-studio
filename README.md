@@ -24,13 +24,20 @@ passes through.
 bytes and the warnings. The fonts are built into the module, and the browser build has no file system and no
 system fonts, so the output is the same on every machine and only `data:` URIs load (images, `@font-face`).
 A render runs in a Web Worker so that typing is never blocked. The worker is started on the first compile,
-which downloads and compiles the module (about 30 MB, 19 MB compressed; the browser caches it), and is replaced
+which downloads and compiles the module (about 16 MB, 6 MB compressed; the browser caches it), and is replaced
 if the engine crashes or a render takes longer than 60 s.
 
 `scripts/fetch-umbruch.sh` downloads the newest [release](https://github.com/manuel-rhdt/umbruch/releases)
 (`umbruch-wasm-<tag>.tar.gz`) and checks its SHA-256 against the `.sha256` file published with it. To pin a
 release, run `UMBRUCH_VERSION=v0.5.4 scripts/fetch-umbruch.sh`. To try a build from a checkout of umbruch, run
 `umbruch_wasm/build.sh` there and then `UMBRUCH_PKG=/path/to/umbruch/umbruch_wasm/pkg scripts/fetch-umbruch.sh`.
+
+## Scripts without a built-in font
+
+The module does not contain the large Noto fallback fonts, so CJK, emoji and the less common scripts (Arabic,
+Indic, ...) are not drawn: the log lists the characters that had no font. Latin, Greek, Cyrillic and math are
+covered. A build with those fonts is 32 MB (`umbruch_wasm/build.sh --features embedded-fonts` in umbruch;
+use it with `UMBRUCH_PKG`). Loading them on demand is not implemented yet.
 
 ## Fonts
 
