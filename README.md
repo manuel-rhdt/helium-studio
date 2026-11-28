@@ -8,7 +8,8 @@ WebAssembly, so there is no server-side code and no document leaves the machine.
   - `markdown.js` – Markdown ([markdown-it](https://github.com/markdown-it/markdown-it)) with `$…$` and
     `$$…$$` math converted to MathML by [Temml](https://temml.org)
   - `styles.js` – style templates: reads the `@settings` of a style sheet and builds the document's CSS
-  - `default-template.js` – the style sheet new documents start with
+  - `default-template.js`, `templates/*.js` – the style templates (default, letter, two-column article,
+    report), each with an example document
   - `app.js`, `index.html`, `style.css` – CodeMirror editor, **Style**/**Outline** sidebar, pdf.js viewer
   - `render-worker.js` – a module worker that loads umbruch and turns `{ html }` into `{ pdf, log, ms }`
   - `umbruch/` – the WebAssembly package (`umbruch_wasm.js`, `umbruch_wasm_bg.wasm`); not in git,
@@ -80,6 +81,32 @@ The values are added after the style sheet as one `:root` block. umbruch does no
 rules, so there the studio fills in the values of the settings itself (other custom properties are not
 available in `@page`). To change the pages with a class, use named pages, as the default style sheet does for
 the page numbers: `body.page-numbers-right { page: numbered-right; }` with `@page numbered-right { ... }`.
+
+### The templates
+
+The **Template** menu in the Style sidebar replaces the style sheet with one of the built-in templates (it asks
+first if the style sheet was edited), and the document too while it is still the example of a template; the
+**Example** button loads the example of the current template.
+
+- **Default**: the plain style the studio started with.
+- **Letter (DIN 5008)**: the sender (name, address, contact) is set in the sidebar; the first paragraph of
+  the Markdown is the recipient's address, placed in the window of a DL envelope, and the second the place and
+  date. Fold and punch marks, a return address line.
+- **Article (two columns)**: the title block spans the page, the text is set in one to three columns.
+- **Report**: the title block becomes a title page, the sections are numbered (optionally each on a new page),
+  with a running header from the sidebar.
+
+To write one, add a file to `public/templates/` that pushes `{ id, name, css, example }` onto
+`HELIUM_TEMPLATES`, and a `<script>` for it to `index.html`.
+
+### Document structure
+
+The Markdown becomes `<header>` and `<main>` in the `<body>`, so that a template can treat the title block
+on its own (a title page, a title above the columns). The header is a leading `#` heading with the
+paragraphs right after it (subtitle, authors, date) and at most one block quote (the abstract or summary);
+it ends at any other block, or at a line `---`, which is then left out. A document that does not begin with
+a `#` heading has only `<main>`. umbruch does not support `column-span: all`, which is why the article
+template needs `<main>` for its columns.
 
 ## Fonts
 

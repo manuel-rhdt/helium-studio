@@ -128,3 +128,16 @@ test("every font option of the default template ends with a generic family", () 
     }
   }
 });
+
+test("every template parses, and every variable it uses is one of its settings", () => {
+  for (const file of ["letter", "article", "report"]) require(`../public/templates/${file}.js`);
+  const templates = globalThis.HELIUM_TEMPLATES;
+  assert.deepEqual(templates.map((t) => t.id), ["default", "letter", "article", "report"]);
+  for (const template of templates) {
+    const { sections, errors } = styles.parseTemplate(template.css);
+    assert.deepEqual(errors, [], template.id);
+    const ids = new Set(sections.flatMap((s) => s.settings.map((x) => x.id)));
+    const css = template.css.replace(/\/\*[\s\S]*?\*\//g, "");
+    for (const [, name] of css.matchAll(/var\(--([\w-]+)/g)) assert.ok(ids.has(name), `${template.id}: --${name}`);
+  }
+});

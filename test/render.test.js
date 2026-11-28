@@ -81,6 +81,23 @@ test("renders every font of the default template, without warnings about its sty
   }
 });
 
+test("the example of every template renders without warnings", needsWasm, async () => {
+  global.window ??= {};
+  require("../public/example.js");
+  require("../public/default-template.js");
+  for (const file of ["letter", "article", "report"]) require(`../public/templates/${file}.js`);
+  const markdown = require("../public/markdown.js");
+  const styles = require("../public/styles.js");
+  for (const template of globalThis.HELIUM_TEMPLATES) {
+    const source = template.example ?? global.window.HELIUM_EXAMPLE;
+    const html = styles.buildDocument(markdown.renderDocument(source), template.css, {}, template.name);
+    const { pdf, error, log } = await render(html);
+    assert.equal(error, undefined, template.id);
+    assert.ok(isPdf(pdf), template.id);
+    assert.equal(log, "", template.id);
+  }
+});
+
 test("page numbers follow the setting", needsWasm, async () => {
   require("../public/default-template.js");
   const styles = require("../public/styles.js");

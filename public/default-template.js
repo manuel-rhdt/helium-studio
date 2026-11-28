@@ -281,4 +281,6 @@ code { font-family: "TeX Gyre Cursor", monospace; font-size: var(--code-size); }
 }
 math[display="block"] { margin-top: var(--paragraph-spacing); margin-bottom: var(--paragraph-spacing); }
 `;
+  // first in the list of templates (public/templates/*.js add the others)
+  (root.HELIUM_TEMPLATES ??= []).unshift({ id: "default", name: "Default", css: root.HELIUM_DEFAULT_TEMPLATE });
 })(typeof self !== "undefined" ? self : globalThis);
