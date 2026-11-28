@@ -250,6 +250,8 @@ svg {
 .control input[type="text"] { width: 130px; }
 .control input[type="range"] { width: 100px; }
 .control input[type="checkbox"] { margin: 0; cursor: pointer; }
+.control input.unset { opacity: 0.35; }
+.control .unset-button { border: 0; background: none; color: var(--muted); cursor: pointer; padding: 0 2px; font-size: 14px; line-height: 1; }
 .control .slider-value { min-width: 40px; text-align: right; }
 .template-picker { padding-top: 10px; font-weight: 700; }
 .template-picker select { max-width: 160px; }

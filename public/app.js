@@ -266,7 +266,32 @@
       case "variable-color":
         input = document.createElement("input");
         input.type = "color";
-        input.value = value;
+        input.value = value ?? "#000000";
+        if (setting.optional) {
+          // unset (null) writes nothing; the × button unsets it again
+          const clear = document.createElement("button");
+          clear.type = "button";
+          clear.className = "unset-button";
+          clear.textContent = "×";
+          clear.title = "Unset: use the template's own color";
+          input.classList.toggle("unset", value === null);
+          clear.hidden = value === null;
+          input.oninput = () => {
+            input.classList.remove("unset");
+            clear.hidden = false;
+            apply(input.value);
+          };
+          clear.onclick = (event) => {
+            event.preventDefault();
+            input.classList.add("unset");
+            clear.hidden = true;
+            apply(null);
+          };
+          field.appendChild(clear);
+          field.insertBefore(input, clear);
+          row.appendChild(field);
+          return row;
+        }
         input.oninput = () => apply(input.value);
         break;
       case "variable-text":
@@ -302,12 +327,15 @@
         if (Number.isFinite(setting.min)) input.min = setting.min;
         if (Number.isFinite(setting.max)) input.max = setting.max;
         input.step = setting.step;
-        input.value = value;
+        input.value = value ?? "";
+        if (setting.optional) input.placeholder = "—"; // empty: the setting writes nothing
         input.oninput = () => {
+          if (setting.optional && input.value === "") return apply(null);
           const v = HeliumStyles.check(setting, input.valueAsNumber);
           if (v !== undefined) apply(v);
         };
-        input.onblur = () => (input.value = HeliumStyles.resolve([{ settings: [setting] }], state.styleValues)[setting.id]);
+        input.onblur = () =>
+          (input.value = HeliumStyles.resolve([{ settings: [setting] }], state.styleValues)[setting.id] ?? "");
       }
     }
     field.appendChild(input);

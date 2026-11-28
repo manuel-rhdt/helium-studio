@@ -56,47 +56,16 @@ settings:
 /* @settings
 name: Body text
 id: body
+use: text-style
+selector: body
+except: [space-before, space-after]
+defaults:
+  font: '"TeX Gyre Termes", serif'
+  size: 11
+  line-height: 1.45
+  color: '#111111'
+  align: left
 settings:
-  - id: body-font
-    title: Font
-    type: variable-select
-    fonts: true
-    default: '"TeX Gyre Termes", serif'
-    options:
-      - label: TeX Gyre Termes (serif)
-        value: '"TeX Gyre Termes", serif'
-      - label: TeX Gyre Heros (sans)
-        value: '"TeX Gyre Heros", sans-serif'
-      - label: TeX Gyre Cursor (mono)
-        value: '"TeX Gyre Cursor", monospace'
-  - id: body-size
-    title: Font size
-    type: variable-number
-    default: 11
-    min: 6
-    max: 30
-    step: 0.5
-    format: pt
-  - id: body-line-height
-    title: Line height
-    type: variable-number
-    default: 1.45
-    min: 1
-    max: 3
-    step: 0.05
-  - id: body-color
-    title: Text color
-    type: variable-color
-    default: '#111111'
-  - id: body-align
-    title: Alignment
-    type: variable-select
-    default: left
-    options:
-      - label: Left
-        value: left
-      - label: Justified
-        value: justify
   - id: paragraph-spacing
     title: Paragraph spacing
     type: variable-number
@@ -110,25 +79,16 @@ settings:
 name: Headings
 id: headings
 collapsed: true
+use: text-style
+selector: h1, h2, h3, h4, h5, h6
+prefix: heading
+except: [size, align, indent, widows, orphans]
+defaults:
+  weight: bold
+  color: '#111111'
+  line-height: 1.2
+  space-before: 16
 settings:
-  - id: heading-font
-    title: Font
-    type: variable-select
-    fonts: true
-    default: var(--body-font)
-    options:
-      - label: Same as body
-        value: var(--body-font)
-      - label: TeX Gyre Termes (serif)
-        value: '"TeX Gyre Termes", serif'
-      - label: TeX Gyre Heros (sans)
-        value: '"TeX Gyre Heros", sans-serif'
-      - label: TeX Gyre Cursor (mono)
-        value: '"TeX Gyre Cursor", monospace'
-  - id: heading-color
-    title: Color
-    type: variable-color
-    default: '#111111'
   - id: h1-size
     title: Heading 1 size
     type: variable-number
@@ -153,28 +113,19 @@ settings:
     max: 36
     step: 0.5
     format: pt
-  - id: heading-space-above
-    title: Space above
-    type: variable-number
-    default: 16
-    min: 0
-    max: 60
-    format: pt
 */
 
 /* @settings
 name: Code
 id: code
 collapsed: true
+use: text-style
+selector: code, .codeblock
+only: [font, size, color, weight, letter-spacing]
+defaults:
+  font: '"TeX Gyre Cursor", monospace'
+  size: 9.5
 settings:
-  - id: code-size
-    title: Font size
-    type: variable-number
-    default: 9.5
-    min: 6
-    max: 24
-    step: 0.5
-    format: pt
   - id: code-background
     title: Block background
     type: variable-color
@@ -185,11 +136,12 @@ settings:
 name: Block quotes
 id: quote
 collapsed: true
+use: text-style
+selector: blockquote
+except: [indent]
+defaults:
+  color: '#555555'
 settings:
-  - id: quote-color
-    title: Text color
-    type: variable-color
-    default: '#555555'
   - id: quote-bar
     title: Bar color
     type: variable-color
@@ -201,6 +153,15 @@ settings:
     min: 0
     max: 80
     format: pt
+*/
+
+/* @settings
+name: Theorems and other environments
+id: env
+collapsed: true
+use: text-style
+selector: :is(.theorem, .lemma, .corollary, .proposition, .conjecture, .definition, .example, .exercise, .remark), :is(.theorem, .lemma, .corollary, .proposition, .conjecture, .definition, .example, .exercise, .remark) :is(p, li)
+except: [space-before, space-after, indent, align]
 */
 
 /* @settings
@@ -234,24 +195,15 @@ body.page-numbers-right { page: numbered-right; }
 
 body {
   margin: 0;
-  font-family: var(--body-font);
-  font-size: var(--body-size);
-  line-height: var(--body-line-height);
-  color: var(--body-color);
 }
-/* umbruch does not inherit text-align, so it is set on the elements that hold text */
-p, li, blockquote { text-align: var(--body-align); }
+/* the fonts, sizes, colours, ... of body, headings, code, quotes and environments are the settings above:
+   a "use: text-style" block adds a rule with them after this style sheet */
 p { margin-top: 0; margin-bottom: var(--paragraph-spacing); }
 strong, b { font-weight: bold; }
 em, i { font-style: italic; }
 
 h1, h2, h3, h4, h5, h6 {
-  font-family: var(--heading-font);
-  color: var(--heading-color);
-  font-weight: bold;
   text-align: left;
-  line-height: 1.2;
-  margin-top: var(--heading-space-above);
   margin-bottom: 0.4em;
 }
 h1 { font-size: var(--h1-size); }
@@ -272,13 +224,9 @@ blockquote {
   margin: 0 0 var(--paragraph-spacing) 0;
   padding-left: var(--quote-indent);
   border-left: 3pt solid var(--quote-bar);
-  color: var(--quote-color);
 }
 
-code { font-family: "TeX Gyre Cursor", monospace; font-size: var(--code-size); }
 .codeblock {
-  font-family: "TeX Gyre Cursor", monospace;
-  font-size: var(--code-size);
   line-height: 1.35;
   background-color: var(--code-background);
   padding: 8pt;

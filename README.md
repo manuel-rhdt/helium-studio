@@ -198,6 +198,35 @@ Create the Netlify site without linking the repo (or turn off its automatic buil
 the deploying. The site is purely static, so there are no function limits (timeout, response size) and no
 server cost per render; Netlify compresses the `.wasm` file with Brotli.
 
+### Style groups
+
+A `@settings` block with `use: text-style` stands for a whole range of settings and the CSS rule that applies
+them (`public/style-groups.js`), so a template declares the controls of an element once:
+
+```css
+/* @settings
+name: Block quotes
+id: quote
+use: text-style
+selector: blockquote
+except: [indent]
+defaults:
+  color: '#555555'
+settings:          # settings of its own may follow
+  - id: quote-bar
+    ...
+*/
+```
+
+The group adds `<prefix>-font`, `-size`, `-weight`, `-style`, `-caps`, `-color`, `-line-height`, `-word-spacing`,
+`-letter-spacing`, `-align`, `-hyphens`, `-indent`, `-space-before`, `-space-after`, `-widows` and `-orphans`
+(`prefix:` defaults to the block's `id`; `only:` and `except:` choose the keys, `defaults:` the starting values).
+After the template's style sheet the page appends `selector { ... }` with the declarations of the settings that
+have a value. A font of "Default" and a number or colour that is unset (empty field, or the × next to a colour;
+`optional: true` makes any number or colour setting so) write nothing, so the template's own rule for that
+property stays in force. The default template uses it for body text, headings, code, block quotes and the
+theorem-like environments; `use` is an extension of the Style Settings format.
+
 ## Google Fonts
 
 The font selects of the templates (`fonts: true` on a `variable-select`) also list the families of
