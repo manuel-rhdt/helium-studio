@@ -197,3 +197,67 @@ Actions):
 Create the Netlify site without linking the repo (or turn off its automatic builds), since the workflow does
 the deploying. The site is purely static, so there are no function limits (timeout, response size) and no
 server cost per render; Netlify compresses the `.wasm` file with Brotli.
+
+### Style groups
+
+A `@settings` block with `use: text-style` stands for a whole range of settings and the CSS rule that applies
+them (`public/style-groups.js`), so a template declares the controls of an element once:
+
+```css
+/* @settings
+name: Block quotes
+id: quote
+use: text-style
+selector: blockquote
+except: [indent]
+defaults:
+  color: '#555555'
+settings:          # settings of its own may follow
+  - id: quote-bar
+    ...
+*/
+```
+
+The group adds `<prefix>-font`, `-size`, `-weight`, `-style`, `-caps`, `-color`, `-line-height`, `-word-spacing`,
+`-letter-spacing`, `-align`, `-hyphens`, `-indent`, `-space-before`, `-space-after`, `-widows` and `-orphans`
+(`prefix:` defaults to the block's `id`; `only:` and `except:` choose the keys, `defaults:` the starting values, and
+`units:` the unit of `size`, `space-before` and `space-after`, `pt` by default or `em`). The document defaults
+(the "Document defaults" section: body font, size, line height, colour, alignment, hyphenation, paragraph spacing
+and link colour) set the root, in pt; everything inside it is relative to that, so changing the size scales the
+headings (`h1-scale`, ... are factors of the body size), code, quotes and environments (em). Note that umbruch
+resolves `em` against the size an element has from its built-in style sheet (h1–h6, `small`) instead of the
+parent's, so the headings use `calc(var(--body-size) * factor)` and not `em` until that is fixed.
+After the template's style sheet the page appends `selector { ... }` with the declarations of the settings that
+have a value. A font of "Default" and a number or colour that is unset (empty field, or the × next to a colour;
+`optional: true` makes any number or colour setting so) write nothing, so the template's own rule for that
+property stays in force. The default template uses it for body text, headings, code, block quotes and the
+theorem-like environments; `use` is an extension of the Style Settings format.
+
+### Your own styles
+
+The **Add style** form at the bottom of the Style sidebar makes a style: a CSS class that you apply as
+`::: {.note-style}` (a block) or `[text]{.note-style}` (a span). A new style overrides nothing; **+ Add a property…**
+picks the properties it sets (font, size, colour, spacing, hyphenation, ...), and everything else is inherited
+from where the text is, so from the document defaults. The class is made from the name; if the style sheet
+already uses it (the built-in `note`, `theorem`, ...) the class gets a `-style` suffix, and the sidebar shows the
+one to use. The properties of a style are `em`-sized, so it follows the document's size.
+
+A style is a `use: text-style` block marked `custom: true` that is appended to the style sheet
+(`public/custom-styles.js`; see the CSS view), with `only:` the list of its properties. That is also how a
+template declares an environment of its own: write the block by hand without `custom: true`, and the sidebar
+shows its controls but never rewrites it. Styles live in the style sheet, so choosing another template
+replaces them (after a confirmation, as for any edit of the style sheet).
+
+## Google Fonts
+
+The font selects of the templates (`fonts: true` on a `variable-select`) also list the families of
+`public/google-fonts.js`: a curated list of text families that have static `.ttf` files in
+[google/fonts](https://github.com/google/fonts) (SIL Open Font License). When a compile finds one of them in the
+style sheet, the page fetches its regular, bold, italic and bold italic file from jsDelivr
+(`cdn.jsdelivr.net/gh/google/fonts`), keeps them in the browser's Cache API and adds them to the document as
+`@font-face` rules with `data:` URIs. Only the font file requests leave the machine, but they tell jsDelivr which
+families are used. If a file cannot be loaded (offline), the log says so and the generic family at the end of the
+font stack is used. The WOFF/WOFF2 files of the Google Fonts CSS API and variable fonts are not usable, because umbruch reads
+neither WOFF nor variation axes (it renders a variable font at its default instance), which is why the list is
+curated. To add a family, check which `<Prefix>-Regular|Bold|Italic|BoldItalic.ttf` files exist under
+`ofl/<family>/` and add a row. `REF` in the file can pin google/fonts to a commit.

@@ -11,7 +11,7 @@ test("the default template parses without errors", () => {
   assert.deepEqual(errors, []);
   assert.deepEqual(
     sections.map((s) => s.name),
-    ["Page", "Body text", "Headings", "Code", "Block quotes", "Links"],
+    ["Page", "Document defaults", "Headings", "Code", "Block quotes", "Theorems and other environments"],
   );
   const ids = sections.flatMap((s) => s.settings.map((x) => x.id));
   assert.equal(new Set(ids).size, ids.length);
@@ -60,14 +60,14 @@ test("saved values are checked against the settings", () => {
     "page-margin-left": "wide",
     "body-size": 999,
     "body-color": "red",
-    "body-align": "center",
+    "body-align": "diagonal",
     "page-numbers": "page-numbers-right",
     unknown: 1,
   });
   const defaults = styles.defaults(sections);
   assert.equal(values["page-margin-top"], 40);
   assert.equal(values["page-margin-left"], defaults["page-margin-left"]);
-  assert.equal(values["body-size"], 30, "clamped to the maximum");
+  assert.equal(values["body-size"], 96, "clamped to the maximum");
   assert.equal(values["body-color"], defaults["body-color"]);
   assert.equal(values["body-align"], defaults["body-align"]);
   assert.equal(values["page-numbers"], "page-numbers-right");
@@ -107,7 +107,8 @@ test("the default template reflects the settings", () => {
   });
   assert.match(css, /@page \{\n  margin: 30mm 25mm 25mm 25mm;/);
   assert.match(css, /--body-font: "TeX Gyre Heros", sans-serif;/);
-  assert.match(css, /--heading-font: var\(--body-font\);/);
+  assert.match(css, /\/\* Document defaults \*\/\nbody \{\n  font-family: "TeX Gyre Heros", sans-serif;\n  font-size: 11pt;/);
+  assert.ok(!/--heading-font/.test(css), "the heading font is unset and writes nothing");
   assert.deepEqual(classes, ["page-numbers-right"]);
 });
 
@@ -123,7 +124,7 @@ test("every font option of the default template ends with a generic family", () 
   const fonts = sections.flatMap((s) => s.settings).filter((x) => /font/.test(x.id));
   for (const setting of fonts) {
     for (const { value } of setting.options) {
-      if (value.startsWith("var(")) continue;
+      if (value.startsWith("var(") || value === "inherit") continue;
       assert.match(value, /, (serif|sans-serif|monospace)$/, value);
     }
   }
@@ -140,4 +141,67 @@ test("every template parses, and every variable it uses is one of its settings",
     const css = template.css.replace(/\/\*[\s\S]*?\*\//g, "");
     for (const [, name] of css.matchAll(/var\(--([\w-]+)/g)) assert.ok(ids.has(name), `${template.id}: --${name}`);
   }
+});
+
+const group = (extra, settings = "") =>
+  settingsBlock(`name: G\nid: g\nuse: text-style\n${extra}${settings ? `\nsettings:\n${settings}` : ""}`);
+
+test("a style group expands to the settings of its prefix, with the defaults of the block", () => {
+  const { sections, errors } = styles.parseTemplate(group("selector: blockquote\nprefix: q\nonly: [font, size, color]\ndefaults: { size: 12 }"));
+  assert.deepEqual(errors, []);
+  assert.deepEqual(sections[0].settings.map((x) => x.id), ["q-font", "q-size", "q-color"]);
+  const [font, size, color] = sections[0].settings;
+  assert.equal(font.default, "inherit");
+  assert.ok(font.options.some((o) => o.group === "Google Fonts"));
+  assert.equal(size.default, 12);
+  assert.equal(color.default, null);
+  assert.equal(styles.check(color, null), null);
+  assert.equal(styles.check({ ...size, optional: false }, null), undefined);
+});
+
+test("a style group writes a rule with the settings that have a value, and nothing for the rest", () => {
+  const template = group("selector: p.x\ndefaults: { size: 11, weight: bold }", "  - { id: own, title: Own, type: variable-text }");
+  assert.equal(styles.build(template, {}).css.match(/p\.x \{[^}]*\}/)[0], "p.x {\n  font-size: 11pt;\n  font-weight: bold;\n}");
+  const css = styles.build(template, { "g-size": null, "g-weight": "inherit", "g-color": "#ff0000", "g-word-spacing": 0.25, "g-hyphens": "auto" }).css;
+  assert.match(css, /p\.x \{\n  color: #ff0000;\n  word-spacing: 0.25em;\n  hyphens: auto;\n\}/);
+  assert.ok(!/--g-size|--g-weight/.test(css));
+  assert.equal(styles.build(group("selector: p.x"), {}).css.includes("p.x"), false, "no rule without a value");
+});
+
+test("a style group reports what is wrong with it", () => {
+  for (const [extra, message] of [
+    ["", /needs a selector/],
+    ["selector: 'a { color: red'", /not a selector/],
+    ["selector: p\nonly: [fontt]", /no setting "fontt"/],
+  ]) {
+    const { errors } = styles.parseTemplate(group(extra));
+    assert.equal(errors.length, 1, extra);
+    assert.match(errors[0], message);
+  }
+  assert.match(styles.parseTemplate(settingsBlock("name: X\nid: x\nuse: nope\nselector: p")).errors[0], /unknown group "nope"/);
+});
+
+test("a style group can size in em, which follows the size of its parent", () => {
+  const { sections, errors } = styles.parseTemplate(group("selector: .n\nonly: [size, space-before, indent]\nunits: { size: em, space-before: em }\ndefaults: { size: 0.9, space-before: 0.5 }"));
+  assert.deepEqual(errors, []);
+  const [size, before, indent] = sections[0].settings;
+  assert.deepEqual([size.format, size.min, size.max, size.default], ["em", 0.3, 5, 0.9]);
+  assert.equal(before.format, "em");
+  assert.equal(indent.format, "em", "keys without a choice keep their unit");
+  assert.match(styles.build(group("selector: .n\nonly: [size]\nunits: { size: em }\ndefaults: { size: 0.9 }"), {}).css, /\.n \{\n  font-size: 0.9em;\n\}/);
+  assert.equal(styles.parseTemplate(group("selector: .n\nonly: [size]")).sections[0].settings[0].format, "pt");
+  assert.match(styles.parseTemplate(group("selector: .n\nunits: { size: cm }")).errors[0], /pt or em, not cm/);
+  assert.match(styles.parseTemplate(group("selector: .n\nunits: { color: em }")).errors[0], /no choice of unit/);
+});
+
+test("the document defaults of the default template scale the rest of the document", () => {
+  const { sections } = styles.parseTemplate(TEMPLATE);
+  const defaults = sections.find((s) => s.name === "Document defaults");
+  assert.deepEqual(defaults.settings.filter((x) => /^(link|paragraph)/.test(x.id)).map((x) => x.id), ["paragraph-gap", "link-color", "link-underline"]);
+  const sizes = sections.flatMap((s) => s.settings).filter((x) => /-(size|scale)$/.test(x.id) && x.id !== "body-size");
+  for (const setting of sizes) assert.ok(setting.format === "em" || /^h\d-scale$/.test(setting.id), `${setting.id} is relative to the root size`);
+  const css = styles.build(TEMPLATE, { "body-size": 14 }).css;
+  assert.match(css, /h1 \{ font-size: calc\(var\(--body-size, 12pt\) \* var\(--h1-scale\)\); \}/);
+  assert.match(css, /--h1-scale: 2;/);
+  assert.match(css, /code, \.codeblock \{\n  font-family: "TeX Gyre Cursor", monospace;\n  font-size: 0\.86em;/);
 });

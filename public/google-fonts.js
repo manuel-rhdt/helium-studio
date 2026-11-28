@@ -1,0 +1,172 @@
+// Google Fonts for the style settings: a curated list of text families whose static TrueType files
+// are in https://github.com/google/fonts (all under the SIL Open Font License, which allows embedding),
+// loaded on demand through jsDelivr.
+//
+// umbruch cannot read WOFF/WOFF2 (and ignores variation axes), which is what the Google Fonts CSS API
+// and variable fonts give; the static .ttf files of the repository are what it can embed. A family
+// is only in the list if all its files were checked to exist, so adding one means looking at
+// https://github.com/google/fonts/tree/main/ofl/<family> for files named <Prefix>-Regular.ttf, ...
+//
+// `embed(html)` adds an @font-face rule (with a `data:` URI, the only kind umbruch loads in the browser)
+// for every family that the style sheet of a generated document names, and returns the document and
+// the warnings for the families that could not be loaded; such a family falls back to the generic
+// family that ends its font stack.
+(function (root, factory) {
+  if (typeof module === "object" && module.exports) module.exports = factory();
+  else root.HeliumFonts = factory();
+})(typeof self !== "undefined" ? self : this, function () {
+  "use strict";
+
+  // A git ref of google/fonts: a commit hash here would pin the files for reproducible output
+  // (a branch can see files renamed).
+  const REF = "main";
+  const BASE = `https://cdn.jsdelivr.net/gh/google/fonts@${REF}/`;
+  const CACHE_NAME = "helium-google-fonts-v1";
+
+  // [family, generic family, directory in google/fonts, file prefix, faces]; the faces are r(egular),
+  // b(old), i(talic) and z (bold italic), files named <prefix>-Regular.ttf, -Bold, -Italic, -BoldItalic
+  const FAMILIES = [
+    ["Lato", "sans-serif", "ofl/lato", "Lato", "rbiz"],
+    ["Carlito", "sans-serif", "ofl/carlito", "Carlito", "rbiz"],
+    ["Fira Sans", "sans-serif", "ofl/firasans", "FiraSans", "rbiz"],
+    ["Alegreya Sans", "sans-serif", "ofl/alegreyasans", "AlegreyaSans", "rbiz"],
+    ["PT Sans", "sans-serif", "ofl/ptsans", "PT_Sans-Web", "rbiz"],
+    ["Oxygen", "sans-serif", "ofl/oxygen", "Oxygen", "rb"],
+    ["Andika", "sans-serif", "ofl/andika", "Andika", "rbiz"],
+    ["Crimson Text", "serif", "ofl/crimsontext", "CrimsonText", "rbiz"],
+    ["Cardo", "serif", "ofl/cardo", "Cardo", "rbi"],
+    ["Gentium Book Plus", "serif", "ofl/gentiumbookplus", "GentiumBookPlus", "rbiz"],
+    ["Gentium Plus", "serif", "ofl/gentiumplus", "GentiumPlus", "rbiz"],
+    ["PT Serif", "serif", "ofl/ptserif", "PT_Serif-Web", "rbiz"],
+    ["Spectral", "serif", "ofl/spectral", "Spectral", "rbiz"],
+    ["Arvo", "serif", "ofl/arvo", "Arvo", "rbiz"],
+    ["Tinos", "serif", "ofl/tinos", "Tinos", "rbiz"],
+    ["Caladea", "serif", "ofl/caladea", "Caladea", "rbiz"],
+    ["IBM Plex Serif", "serif", "ofl/ibmplexserif", "IBMPlexSerif", "rbiz"],
+    ["Charis SIL", "serif", "ofl/charissil", "CharisSIL", "rbiz"],
+    ["Noticia Text", "serif", "ofl/noticiatext", "NoticiaText", "rbiz"],
+    ["Neuton", "serif", "ofl/neuton", "Neuton", "rbi"],
+    ["IBM Plex Mono", "monospace", "ofl/ibmplexmono", "IBMPlexMono", "rbiz"],
+    ["Fira Mono", "monospace", "ofl/firamono", "FiraMono", "rb"],
+    ["Cousine", "monospace", "ofl/cousine", "Cousine", "rbiz"],
+    ["Courier Prime", "monospace", "ofl/courierprime", "CourierPrime", "rbiz"],
+    ["Anonymous Pro", "monospace", "ofl/anonymouspro", "AnonymousPro", "rbiz"],
+  ].map(([family, generic, dir, prefix, faces]) => ({ family, generic, dir, prefix, faces }));
+
+  const FACES = {
+    r: { name: "Regular", weight: 400, style: "normal" },
+    b: { name: "Bold", weight: 700, style: "normal" },
+    i: { name: "Italic", weight: 400, style: "italic" },
+    z: { name: "BoldItalic", weight: 700, style: "italic" },
+  };
+
+  const byName = new Map(FAMILIES.map((entry) => [entry.family, entry]));
+
+  // The value of a font setting for the family: a font stack that ends with the generic family.
+  const stack = (entry) => `"${entry.family}", ${entry.generic}`;
+
+  // [{ value, label, group }] for the font selects of the style settings
+  function options() {
+    return FAMILIES.map((entry) => ({ value: stack(entry), label: entry.family, group: "Google Fonts" }));
+  }
+
+  const url = (entry, key) => `${BASE}${entry.dir}/${entry.prefix}-${FACES[key].name}.ttf`;
+
+  // The families of the list that the CSS names in quotes.
+  function familiesIn(css) {
+    const found = [];
+    for (const m of css.matchAll(/"([^"\\]+)"/g)) {
+      const entry = byName.get(m[1]);
+      if (entry && !found.includes(entry)) found.push(entry);
+    }
+    return found;
+  }
+
+  function base64(bytes) {
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(binary);
+  }
+
+  // Downloads of this page view, shared by the compiles: url -> Promise<base64>
+  const loaded = new Map();
+
+  async function download(address, fetchFn, cache) {
+    let response = cache && (await cache.match(address).catch(() => undefined));
+    if (!response) {
+      response = await fetchFn(address);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      if (cache) await cache.put(address, response.clone()).catch(() => {});
+    }
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    // a TrueType (0x00010000) or "true" or OpenType ("OTTO") file; anything else is an error page
+    const magic = String.fromCharCode(...bytes.subarray(0, 4));
+    if (!(magic === "\0\x01\0\0" || magic === "true" || magic === "OTTO")) throw new Error("not a font file");
+    return base64(bytes);
+  }
+
+  function face(address, fetchFn, cache) {
+    if (!loaded.has(address)) {
+      const promise = download(address, fetchFn, cache);
+      promise.catch(() => loaded.delete(address)); // try again at the next compile
+      loaded.set(address, promise);
+    }
+    return loaded.get(address);
+  }
+
+  async function openCache() {
+    try {
+      return typeof caches === "object" ? await caches.open(CACHE_NAME) : undefined;
+    } catch {
+      return undefined; // private mode, insecure context, ...
+    }
+  }
+
+  // The @font-face rules for one family; the regular face must load, the others are optional
+  // (a document without bold text works without the bold face).
+  async function fontFaceRules(entry, fetchFn, cache) {
+    const keys = [...entry.faces];
+    const results = await Promise.allSettled(keys.map((key) => face(url(entry, key), fetchFn, cache)));
+    if (results[0].status === "rejected") throw new Error(`${entry.family}: ${results[0].reason.message}`);
+    const warnings = [];
+    const rules = [];
+    results.forEach((result, n) => {
+      const spec = FACES[keys[n]];
+      if (result.status === "rejected") {
+        warnings.push(`${entry.family} ${spec.name}: ${result.reason.message}`);
+        return;
+      }
+      rules.push(
+        `@font-face { font-family: "${entry.family}"; font-weight: ${spec.weight}; font-style: ${spec.style}; ` +
+          `src: url(data:font/ttf;base64,${result.value}) format("truetype"); }`,
+      );
+    });
+    return { rules, warnings };
+  }
+
+  // Adds the fonts that the document's style sheet names. Returns { html, warnings }.
+  async function embed(html, { fetch: fetchFn = globalThis.fetch } = {}) {
+    const styles = [...html.matchAll(/<style>([\s\S]*?)<\/style>/g)].map((m) => m[1]).join("\n");
+    const wanted = familiesIn(styles);
+    if (!wanted.length) return { html, warnings: [] };
+    const cache = await openCache();
+    const warnings = [];
+    const rules = [];
+    await Promise.all(
+      wanted.map(async (entry) => {
+        try {
+          const result = await fontFaceRules(entry, fetchFn, cache);
+          rules.push(...result.rules);
+          warnings.push(...result.warnings);
+        } catch (err) {
+          warnings.push(`${err.message}; ${stack(entry).split(", ")[1]} is used instead`);
+        }
+      }),
+    );
+    // only the first <style> of the generated head, in which the @font-face rules are valid
+    const withFonts = rules.length ? html.replace("<style>", () => `<style>\n${rules.join("\n")}\n`) : html;
+    return { html: withFonts, warnings: warnings.map((w) => `[WARN google-fonts] ${w}`) };
+  }
+
+  return { FAMILIES, options, stack, url, familiesIn, embed };
+});

@@ -6,7 +6,8 @@
 //   variable-number        number, written as the custom property --<id> with `format` as its unit
 //                          (`default`, `min`, `max`, `step`, `format`)
 //   variable-number-slider the same, shown as a slider
-//   variable-select        one of `options` (strings, or { label, value }), written as --<id>
+//   variable-select        one of `options` (strings, or { label, value }), written as --<id>;
+//                          with `fonts: true` the Google Fonts families of google-fonts.js are added
 //   variable-color         a #rrggbb colour, written as --<id>
 //   variable-text          free text, written as --<id> (in quotes with `quotes: true`)
 //   class-toggle           a checkbox that puts the class <id> on <body>
@@ -14,14 +15,18 @@
 //                          (`allowEmpty: true` adds a "None" choice)
 //   heading, info-text     a subheading (`title`) and a note (`description`) in the sidebar
 //
+// A block may also say `use: text-style` to get a whole range of settings and their CSS rule (see
+// style-groups.js). Number and colour settings with `optional: true` may be unset (null): they then
+// write nothing.
+//
 // Every setting has an `id` and a `title`, and may have a `description` (a tooltip).
 //
 // The values of all settings are added after the template as one `:root` block. umbruch does not
 // resolve var() in @page rules, so there the values are filled into the template's text instead.
 (function (root, factory) {
-  if (typeof module === "object" && module.exports) module.exports = factory(require("js-yaml"));
-  else root.HeliumStyles = factory(root.jsyaml);
-})(typeof self !== "undefined" ? self : this, function (yaml) {
+  if (typeof module === "object" && module.exports) module.exports = factory(require("js-yaml"), require("./google-fonts.js"), require("./style-groups.js"));
+  else root.HeliumStyles = factory(root.jsyaml, root.HeliumFonts, root.HeliumStyleGroups);
+})(typeof self !== "undefined" ? self : this, function (yaml, fonts, groups) {
   "use strict";
 
   const VALUE_TYPES = new Set([
@@ -43,7 +48,7 @@
     return list
       .map((option) =>
         option && typeof option === "object"
-          ? { value: String(option.value ?? ""), label: String(option.label ?? option.value ?? "") }
+          ? { value: String(option.value ?? ""), label: String(option.label ?? option.value ?? ""), group: option.group }
           : { value: String(option), label: String(option) },
       )
       .filter((option, i, all) => all.findIndex((other) => other.value === option.value) === i);
@@ -58,7 +63,7 @@
     if (DECORATION_TYPES.has(type)) return { type, title, description, level: raw.level };
     if (!VALUE_TYPES.has(type)) return `"${raw.id ?? title}": unsupported type "${type}"`;
     if (typeof raw.id !== "string" || !ID.test(raw.id)) return `"${title}": the id must be a CSS identifier`;
-    const setting = { type, id: raw.id, title: title || raw.id, description };
+    const setting = { type, id: raw.id, title: title || raw.id, description, group: Boolean(raw.group) };
 
     switch (type) {
       case "variable-number":
@@ -67,12 +72,15 @@
         setting.max = isNumber(raw.max) ? raw.max : type === "variable-number-slider" ? 100 : Infinity;
         setting.step = isNumber(raw.step) && raw.step > 0 ? raw.step : 1;
         setting.format = raw.format == null ? "" : String(raw.format);
-        if (!isNumber(raw.default)) return `"${setting.id}": the default must be a number`;
-        setting.default = Math.min(setting.max, Math.max(setting.min, raw.default));
+        setting.optional = Boolean(raw.optional);
+        if (setting.optional && (raw.default == null || raw.default === "")) setting.default = null;
+        else if (!isNumber(raw.default)) return `"${setting.id}": the default must be a number`;
+        else setting.default = Math.min(setting.max, Math.max(setting.min, raw.default));
         break;
       case "variable-select":
       case "class-select":
         setting.options = options(raw.options);
+        if (type === "variable-select" && raw.fonts && fonts) setting.options = options([...setting.options, ...fonts.options()]);
         if (type === "class-select") {
           if (setting.options.some((o) => o.value && !ID.test(o.value))) return `"${setting.id}": an option is not a class name`;
           if (raw.allowEmpty && !setting.options.some((o) => o.value === "")) setting.options.unshift({ value: "", label: "None" });
@@ -83,7 +91,8 @@
           : setting.options[0].value;
         break;
       case "variable-color":
-        setting.default = /^#[0-9a-f]{6}$/i.test(raw.default) ? raw.default.toLowerCase() : "#000000";
+        setting.optional = Boolean(raw.optional);
+        setting.default = /^#[0-9a-f]{6}$/i.test(raw.default) ? raw.default.toLowerCase() : setting.optional ? null : "#000000";
         break;
       case "variable-text":
         setting.quotes = Boolean(raw.quotes);
@@ -119,9 +128,19 @@
         id: String(data.id ?? `section-${sections.length + 1}`),
         name: String(data.name ?? data.id ?? "Settings"),
         collapsed: Boolean(data.collapsed),
+        custom: data.custom === true,
         settings: [],
       };
-      for (const raw of Array.isArray(data.settings) ? data.settings : []) {
+      let raws = Array.isArray(data.settings) ? data.settings : [];
+      if (data.use !== undefined) {
+        const expanded = groups ? groups.expand(String(data.use), data, section.id) : "style groups are not loaded";
+        if (typeof expanded === "string") errors.push(`${section.name}: ${expanded}`);
+        else {
+          raws = [...expanded.settings.map((setting) => ({ ...setting, group: true })), ...raws];
+          section.group = expanded.group;
+        }
+      }
+      for (const raw of raws) {
         const setting = checkSetting(raw);
         if (typeof setting === "string") errors.push(`${section.name}: ${setting}`);
         else if (setting.id && ids.has(setting.id)) errors.push(`${section.name}: "${setting.id}" is declared twice`);
@@ -146,11 +165,13 @@
     switch (setting.type) {
       case "variable-number":
       case "variable-number-slider":
+        if (value === null && setting.optional) return null;
         return isNumber(value) ? Math.min(setting.max, Math.max(setting.min, value)) : undefined;
       case "variable-select":
       case "class-select":
         return setting.options.some((o) => o.value === value) ? value : undefined;
       case "variable-color":
+        if (value === null && setting.optional) return null;
         return typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value) ? value : undefined;
       case "variable-text":
         return typeof value === "string" ? value : undefined;
@@ -220,14 +241,27 @@
         if (value) classes.push(setting.id);
       } else if (setting.type === "class-select") {
         if (value) classes.push(value);
-      } else {
+      } else if (value !== null && !(setting.group && value === "inherit")) {
         variables[setting.id] = cssValue(setting, value);
       }
     }
+    // the rules of the style groups: the declarations of the settings that have a value
+    const settingById = new Map(valueSettings(sections).map((setting) => [setting.id, setting]));
+    const groupRules = sections
+      .filter((section) => section.group)
+      .map((section) => {
+        const lines = section.group.entries
+          .filter(({ id }) => resolved[id] !== null && resolved[id] !== "inherit")
+          .map(({ id, prop }) => `  ${prop}: ${cssValue(settingById.get(id), resolved[id])};`);
+        return lines.length ? `/* ${section.name} */\n${section.group.selector} {\n${lines.join("\n")}\n}\n` : "";
+      })
+      .filter(Boolean);
     const declarations = Object.entries(variables).map(([name, value]) => `  --${name}: ${value};`);
     // the @settings comments are for the sidebar; the document does not need them
     const sheet = String(template).replace(/\/\*\s*@settings\b[\s\S]*?\*\/\n?/g, "");
     const css = `${fillPageRules(sheet, variables).trimStart().trimEnd()}\n${
+      groupRules.length ? `\n${groupRules.join("\n")}` : ""
+    }${
       declarations.length ? `\n/* the values of the settings */\n:root {\n${declarations.join("\n")}\n}\n` : ""
     }`;
     return { css, classes };

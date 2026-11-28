@@ -54,125 +54,86 @@ settings:
 */
 
 /* @settings
-name: Body text
+name: Document defaults
 id: body
+use: text-style
+selector: body
+except: [space-before, space-after]
+defaults:
+  font: '"TeX Gyre Termes", serif'
+  size: 11
+  line-height: 1.45
+  color: '#111111'
+  align: left
 settings:
-  - id: body-font
-    title: Font
-    type: variable-select
-    default: '"TeX Gyre Termes", serif'
-    options:
-      - label: TeX Gyre Termes (serif)
-        value: '"TeX Gyre Termes", serif'
-      - label: TeX Gyre Heros (sans)
-        value: '"TeX Gyre Heros", sans-serif'
-      - label: TeX Gyre Cursor (mono)
-        value: '"TeX Gyre Cursor", monospace'
-  - id: body-size
-    title: Font size
-    type: variable-number
-    default: 11
-    min: 6
-    max: 30
-    step: 0.5
-    format: pt
-  - id: body-line-height
-    title: Line height
-    type: variable-number
-    default: 1.45
-    min: 1
-    max: 3
-    step: 0.05
-  - id: body-color
-    title: Text color
-    type: variable-color
-    default: '#111111'
-  - id: body-align
-    title: Alignment
-    type: variable-select
-    default: left
-    options:
-      - label: Left
-        value: left
-      - label: Justified
-        value: justify
-  - id: paragraph-spacing
+  - id: paragraph-gap
     title: Paragraph spacing
     type: variable-number
-    default: 8
+    default: 0.75
     min: 0
-    max: 40
-    format: pt
+    max: 4
+    step: 0.05
+    format: em
+  - id: link-color
+    title: Link color
+    type: variable-color
+    default: '#0645ad'
+  - id: link-underline
+    title: Underline links
+    type: class-toggle
+    default: true
 */
 
 /* @settings
 name: Headings
 id: headings
 collapsed: true
+use: text-style
+selector: h1, h2, h3, h4, h5, h6
+prefix: heading
+except: [size, align, indent, widows, orphans]
+units: { space-before: em }
+defaults:
+  weight: bold
+  color: '#111111'
+  line-height: 1.2
+  space-before: 1
 settings:
-  - id: heading-font
-    title: Font
-    type: variable-select
-    default: var(--body-font)
-    options:
-      - label: Same as body
-        value: var(--body-font)
-      - label: TeX Gyre Termes (serif)
-        value: '"TeX Gyre Termes", serif'
-      - label: TeX Gyre Heros (sans)
-        value: '"TeX Gyre Heros", sans-serif'
-      - label: TeX Gyre Cursor (mono)
-        value: '"TeX Gyre Cursor", monospace'
-  - id: heading-color
-    title: Color
-    type: variable-color
-    default: '#111111'
-  - id: h1-size
+  - id: h1-scale
     title: Heading 1 size
     type: variable-number
-    default: 22
-    min: 8
-    max: 60
-    step: 0.5
-    format: pt
-  - id: h2-size
+    default: 2
+    min: 0.5
+    max: 5
+    step: 0.05
+  - id: h2-scale
     title: Heading 2 size
     type: variable-number
-    default: 16
-    min: 8
-    max: 48
-    step: 0.5
-    format: pt
-  - id: h3-size
+    default: 1.45
+    min: 0.5
+    max: 4
+    step: 0.05
+  - id: h3-scale
     title: Heading 3 size
     type: variable-number
-    default: 13
-    min: 8
-    max: 36
-    step: 0.5
-    format: pt
-  - id: heading-space-above
-    title: Space above
-    type: variable-number
-    default: 16
-    min: 0
-    max: 60
-    format: pt
+    default: 1.2
+    min: 0.5
+    max: 3
+    step: 0.05
 */
 
 /* @settings
 name: Code
 id: code
 collapsed: true
+use: text-style
+selector: code, .codeblock
+only: [font, size, color, weight, letter-spacing]
+units: { size: em }
+defaults:
+  font: '"TeX Gyre Cursor", monospace'
+  size: 0.86
 settings:
-  - id: code-size
-    title: Font size
-    type: variable-number
-    default: 9.5
-    min: 6
-    max: 24
-    step: 0.5
-    format: pt
   - id: code-background
     title: Block background
     type: variable-color
@@ -183,11 +144,13 @@ settings:
 name: Block quotes
 id: quote
 collapsed: true
+use: text-style
+selector: blockquote
+except: [indent]
+units: { size: em, space-before: em, space-after: em }
+defaults:
+  color: '#555555'
 settings:
-  - id: quote-color
-    title: Text color
-    type: variable-color
-    default: '#555555'
   - id: quote-bar
     title: Bar color
     type: variable-color
@@ -202,18 +165,13 @@ settings:
 */
 
 /* @settings
-name: Links
-id: links
+name: Theorems and other environments
+id: env
 collapsed: true
-settings:
-  - id: link-color
-    title: Color
-    type: variable-color
-    default: '#0645ad'
-  - id: link-underline
-    title: Underline
-    type: class-toggle
-    default: true
+use: text-style
+selector: :is(.theorem, .lemma, .corollary, .proposition, .conjecture, .definition, .example, .exercise, .remark), :is(.theorem, .lemma, .corollary, .proposition, .conjecture, .definition, .example, .exercise, .remark) :is(p, li)
+except: [space-before, space-after, indent, align]
+units: { size: em }
 */
 
 /* umbruch does not resolve var() in @page rules; Helium Studio fills in the values of the settings
@@ -232,34 +190,27 @@ body.page-numbers-right { page: numbered-right; }
 
 body {
   margin: 0;
-  font-family: var(--body-font);
-  font-size: var(--body-size);
-  line-height: var(--body-line-height);
-  color: var(--body-color);
 }
-/* umbruch does not inherit text-align, so it is set on the elements that hold text */
-p, li, blockquote { text-align: var(--body-align); }
-p { margin-top: 0; margin-bottom: var(--paragraph-spacing); }
+/* the fonts, sizes, colours, ... of body, headings, code, quotes and environments are the settings above:
+   a "use: text-style" block adds a rule with them after this style sheet */
+p { margin-top: 0; margin-bottom: var(--paragraph-gap); }
 strong, b { font-weight: bold; }
 em, i { font-style: italic; }
 
 h1, h2, h3, h4, h5, h6 {
-  font-family: var(--heading-font);
-  color: var(--heading-color);
-  font-weight: bold;
   text-align: left;
-  line-height: 1.2;
-  margin-top: var(--heading-space-above);
   margin-bottom: 0.4em;
 }
-h1 { font-size: var(--h1-size); }
-h2 { font-size: var(--h2-size); }
-h3 { font-size: var(--h3-size); }
-h4 { font-size: calc(var(--body-size) * 1.15); }
-h5 { font-size: var(--body-size); }
-h6 { font-size: calc(var(--body-size) * 0.9); }
+/* relative to the size of the body text: umbruch resolves em against the size that a heading has from its
+   built-in style sheet (2em for h1), not against the parent's, so em would compound here */
+h1 { font-size: calc(var(--body-size, 12pt) * var(--h1-scale)); }
+h2 { font-size: calc(var(--body-size, 12pt) * var(--h2-scale)); }
+h3 { font-size: calc(var(--body-size, 12pt) * var(--h3-scale)); }
+h4 { font-size: calc(var(--body-size, 12pt) * 1.15); }
+h5 { font-size: var(--body-size, 12pt); }
+h6 { font-size: calc(var(--body-size, 12pt) * 0.9); }
 
-ul, ol { margin-top: 0; margin-bottom: var(--paragraph-spacing); }
+ul, ol { margin-top: 0; margin-bottom: var(--paragraph-gap); }
 
 a { color: var(--link-color); text-decoration: none; }
 a.xref, sup.footnote-ref a { color: inherit; }
@@ -267,28 +218,24 @@ body.link-underline a:not(.xref) { text-decoration: underline; }
 body.link-underline sup.footnote-ref a { text-decoration: none; }
 
 blockquote {
-  margin: 0 0 var(--paragraph-spacing) 0;
+  margin: 0 0 var(--paragraph-gap) 0;
   padding-left: var(--quote-indent);
   border-left: 3pt solid var(--quote-bar);
-  color: var(--quote-color);
 }
 
-code { font-family: "TeX Gyre Cursor", monospace; font-size: var(--code-size); }
 .codeblock {
-  font-family: "TeX Gyre Cursor", monospace;
-  font-size: var(--code-size);
   line-height: 1.35;
   background-color: var(--code-background);
-  padding: 8pt;
-  margin: 0 0 var(--paragraph-spacing) 0;
+  padding: 0.8em;
+  margin: 0 0 var(--paragraph-gap) 0;
   text-align: left;
 }
-math[display="block"] { margin-top: var(--paragraph-spacing); margin-bottom: var(--paragraph-spacing); }
+math[display="block"] { margin-top: var(--paragraph-gap); margin-bottom: var(--paragraph-gap); }
 
 /* the front matter: title, subtitle, authors, date, abstract */
 header { margin-bottom: 1.5em; }
 header .title { margin-top: 0; }
-header .subtitle { margin: 0 0 0.6em 0; font-size: calc(var(--body-size) * 1.2); }
+header .subtitle { margin: 0 0 0.6em 0; font-size: calc(var(--body-size, 12pt) * 1.2); }
 header .author { margin: 0 1.2em 0 0; }
 header .date { margin: 0.3em 0 0 0; color: #555555; }
 header .abstract {

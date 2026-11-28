@@ -139,3 +139,50 @@ test("the log lines are the ones the page parses", needsWasm, async () => {
   const { log } = await render(page("<p>x</p>", "<style>p { colr: red }</style>"));
   assert.match(log.split("\n")[0], /^\[[^\]]*\b(ERROR|WARN)\b[^\]]*\]\s*.+$/);
 });
+
+// Needs the network: the font files come from jsDelivr (skipped when they cannot be fetched).
+test("a Google font is embedded with its regular, bold, italic and bold italic faces", needsWasm, async (t) => {
+  const { embed } = require("../public/google-fonts.js");
+  const source = page('<p>Regular <b>bold</b> <i>italic</i> <b><i>both</i></b></p>', '<style>body { font-family: "Lato", sans-serif; }</style>');
+  const { html, warnings } = await embed(source);
+  if (warnings.length) return t.skip(`Google Fonts are not reachable: ${warnings[0]}`);
+  const { pdf, error } = await render(html);
+  assert.equal(error, undefined);
+  const text = pdfText(pdf);
+  for (const face of ["Lato-Regular", "Lato-Bold", "Lato-Italic", "Lato-BoldItalic"]) assert.match(text, new RegExp(`BaseFont\\s*/[A-Z]+\\+${face}\\b`));
+});
+
+test("the rules of a style group reach the renderer, also for the :is() selector of the environments", needsWasm, async () => {
+  require("../public/default-template.js");
+  const styles = require("../public/styles.js");
+  const markdown = require("../public/markdown.js");
+  const template = globalThis.HELIUM_DEFAULT_TEMPLATE;
+  const html = (values) =>
+    styles.buildDocument(markdown.render("::: {.theorem}\nA claim.\n:::\n"), template, values, "t", "en");
+  const fonts = async (values) => {
+    const { pdf, error, log } = await render(html(values));
+    assert.equal(error, undefined);
+    assert.equal(log, "");
+    return pdfText(pdf);
+  };
+  const plain = await fonts({});
+  assert.match(plain, /TeXGyreTermes-Italic/, "theorems are italic by default");
+  assert.doesNotMatch(plain, /TeXGyreCursor/);
+  const changed = await fonts({ "env-style": "normal", "env-font": '"TeX Gyre Cursor", monospace' });
+  assert.match(changed, /TeXGyreCursor-Regular/, "the group's font applies to the paragraph of the environment");
+  assert.doesNotMatch(changed, /TeXGyreTermes-Italic/, "and its style replaces the italic of the environment");
+});
+
+test("word spacing, justification and a font from the group change the layout", needsWasm, async () => {
+  require("../public/default-template.js");
+  const styles = require("../public/styles.js");
+  const body = `<p>${"Internationalization of electroencephalographic instrumentation notwithstanding. ".repeat(30)}</p>`;
+  const make = (values) => render(styles.buildDocument(body, globalThis.HELIUM_DEFAULT_TEMPLATE, values, "t", "en"));
+  const base = await make({});
+  for (const values of [{ "body-align": "justify" }, { "body-word-spacing": 0.5 }, { "body-letter-spacing": 0.1 }, { "body-hyphens": "auto" }, { "body-line-height": 2 }]) {
+    const result = await make(values);
+    assert.equal(result.error, undefined);
+    assert.equal(result.log, "", JSON.stringify(values));
+    assert.notDeepEqual(Buffer.from(result.pdf), Buffer.from(base.pdf), `${JSON.stringify(values)} has an effect`);
+  }
+});
