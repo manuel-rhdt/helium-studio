@@ -470,7 +470,8 @@ svg {
   background: #fff;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
 }
-.pdf-viewer.stale .pdf-page { opacity: 0.55; transition: opacity 0.2s; }
+/* dimmed only if the recompile has not arrived after a moment, so fast recompiles don't flicker */
+.pdf-viewer.stale .pdf-page { opacity: 0.55; transition: opacity 0.2s 0.5s; }
 
 .pdf-empty {
   display: grid;

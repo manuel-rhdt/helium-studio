@@ -2,7 +2,10 @@
   "use strict";
 
   const STORAGE_KEY = "helium-studio:markdown";
-  const AUTO_COMPILE_DELAY_MS = 1500;
+  // Auto-compile starts this long after the last keystroke. It can be short because compiles never pile
+  // up: one requested while another is running waits for it, and further requests merge into that one
+  // (see compile), so a slow document is recompiled back to back while typing, never once per character.
+  const AUTO_COMPILE_DELAY_MS = 30;
   const $ = (id) => document.getElementById(id);
 
   pdfjsLib.GlobalWorkerOptions.workerSrc =
@@ -318,9 +321,12 @@
   // ---------- PDF rendering ----------
 
   let pdfDoc = null;
+  // One pdf.js worker for the whole session: without it every getDocument starts a new worker (and
+  // parses pdf.worker.js again), and destroying the previous document tears that worker down.
+  const pdfWorker = new pdfjsLib.PDFWorker();
 
   async function renderPdf(data) {
-    const doc = await pdfjsLib.getDocument({ data }).promise;
+    const doc = await pdfjsLib.getDocument({ data, worker: pdfWorker }).promise;
     if (pdfDoc) pdfDoc.destroy();
     pdfDoc = doc;
     await drawPages();
@@ -337,36 +343,78 @@
     return Number(state.zoom) * (96 / 72);
   }
 
+  // Draws pdfDoc into the viewer. The canvases of the previous drawing stay in place (stretched if the
+  // size changed) so the layout and the scroll position hold, and the pages are redrawn one by one, those
+  // in view first, each swapped in when it is finished. The promise resolves once the pages in view are
+  // done; the rest are drawn afterwards unless a newer call (another compile, a zoom) takes over.
   let drawToken = 0;
   async function drawPages() {
     if (!pdfDoc) return;
     const token = ++drawToken;
+    const doc = pdfDoc;
     const viewer = $("pdf-viewer");
-    // keep the reading position across recompiles, like Overleaf does
-    const scrollRatio = viewer.scrollHeight > viewer.clientHeight ? viewer.scrollTop / viewer.scrollHeight : 0;
     const dpr = window.devicePixelRatio || 1;
-    const fragment = document.createDocumentFragment();
 
-    for (let i = 1; i <= pdfDoc.numPages; i++) {
-      const page = await pdfDoc.getPage(i);
-      if (token !== drawToken) return;
-      const viewport = page.getViewport({ scale: currentScale(page) });
+    const pages = await Promise.all(Array.from({ length: doc.numPages }, (_, i) => doc.getPage(i + 1)));
+    if (token !== drawToken) return;
+    const viewports = pages.map((page) => page.getViewport({ scale: currentScale(page) }));
+
+    // keep the reading position across recompiles and zooms, like Overleaf does
+    const scrollRatio = viewer.scrollHeight > viewer.clientHeight ? viewer.scrollTop / viewer.scrollHeight : 0;
+    const scrollTop = viewer.scrollTop;
+    const old = [...viewer.querySelectorAll("canvas.pdf-page")];
+    let resized = old.length !== pages.length;
+    const slots = viewports.map((viewport, i) => {
+      const canvas = old[i] ?? document.createElement("canvas");
+      canvas.className = "pdf-page";
+      const width = `${Math.floor(viewport.width)}px`;
+      const height = `${Math.floor(viewport.height)}px`;
+      if (canvas.style.width !== width || canvas.style.height !== height) resized = true;
+      canvas.style.width = width;
+      canvas.style.height = height;
+      return canvas;
+    });
+    if (old.length !== slots.length || viewer.children.length !== slots.length) viewer.replaceChildren(...slots);
+    viewer.scrollTop = resized ? scrollRatio * viewer.scrollHeight : scrollTop;
+
+    // pages in view first, then outward from them
+    const view = viewer.getBoundingClientRect();
+    const distance = slots.map((canvas) => {
+      const r = canvas.getBoundingClientRect();
+      return r.bottom < view.top ? view.top - r.bottom : r.top > view.bottom ? r.top - view.bottom : 0;
+    });
+    const order = slots.map((_, i) => i).sort((a, b) => distance[a] - distance[b] || a - b);
+
+    const drawPage = async (i) => {
+      const viewport = viewports[i];
       const canvas = document.createElement("canvas");
       canvas.className = "pdf-page";
       canvas.width = Math.floor(viewport.width * dpr);
       canvas.height = Math.floor(viewport.height * dpr);
-      canvas.style.width = `${Math.floor(viewport.width)}px`;
-      canvas.style.height = `${Math.floor(viewport.height)}px`;
-      await page.render({
-        canvasContext: canvas.getContext("2d"),
-        viewport,
-        transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : null,
-      }).promise;
-      if (token !== drawToken) return;
-      fragment.appendChild(canvas);
-    }
-    viewer.replaceChildren(fragment);
-    viewer.scrollTop = scrollRatio * viewer.scrollHeight;
+      canvas.style.width = slots[i].style.width;
+      canvas.style.height = slots[i].style.height;
+      try {
+        await pages[i].render({
+          canvasContext: canvas.getContext("2d"),
+          viewport,
+          transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : null,
+        }).promise;
+      } catch (err) {
+        if (doc !== pdfDoc) return false; // the document was replaced by a newer compile meanwhile
+        throw err;
+      }
+      if (token !== drawToken) return false;
+      slots[i].replaceWith(canvas);
+      slots[i] = canvas;
+      return true;
+    };
+
+    const visible = order.filter((i) => distance[i] === 0);
+    const rest = order.filter((i) => distance[i] !== 0);
+    for (const i of visible) if (!(await drawPage(i))) return;
+    (async () => {
+      for (const i of rest) if (!(await drawPage(i))) return;
+    })().catch((err) => console.error("Could not draw a page", err));
   }
 
   // ---------- logs ----------
