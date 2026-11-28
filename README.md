@@ -220,7 +220,13 @@ settings:          # settings of its own may follow
 
 The group adds `<prefix>-font`, `-size`, `-weight`, `-style`, `-caps`, `-color`, `-line-height`, `-word-spacing`,
 `-letter-spacing`, `-align`, `-hyphens`, `-indent`, `-space-before`, `-space-after`, `-widows` and `-orphans`
-(`prefix:` defaults to the block's `id`; `only:` and `except:` choose the keys, `defaults:` the starting values).
+(`prefix:` defaults to the block's `id`; `only:` and `except:` choose the keys, `defaults:` the starting values, and
+`units:` the unit of `size`, `space-before` and `space-after`, `pt` by default or `em`). The document defaults
+(the "Document defaults" section: body font, size, line height, colour, alignment, hyphenation, paragraph spacing
+and link colour) set the root, in pt; everything inside it is relative to that, so changing the size scales the
+headings (`h1-scale`, ... are factors of the body size), code, quotes and environments (em). Note that umbruch
+resolves `em` against the size an element has from its built-in style sheet (h1–h6, `small`) instead of the
+parent's, so the headings use `calc(var(--body-size) * factor)` and not `em` until that is fixed.
 After the template's style sheet the page appends `selector { ... }` with the declarations of the settings that
 have a value. A font of "Default" and a number or colour that is unset (empty field, or the × next to a colour;
 `optional: true` makes any number or colour setting so) write nothing, so the template's own rule for that

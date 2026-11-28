@@ -24,6 +24,11 @@
 //   prefix     the start of the ids of the settings, default: the id of the block
 //   defaults   the value each setting starts with, by key (below): a unit-less number for the numeric ones
 //   only       the keys to offer (default: all)       except     the keys to leave out
+//   units      the unit of a key that has a choice (below), by key: `units: { size: em }`. The root of a document
+//              sizes things in pt; an element inside it should size them in em, which follows the root. The
+//              numbers of `defaults` are in that unit.
+//
+// The keys with a choice of unit: size (pt, em), space-before and space-after (pt, em).
 //
 // The keys of `text-style`, in the order that the sidebar shows them:
 //   font size weight style caps color line-height word-spacing letter-spacing align hyphens indent
@@ -92,6 +97,13 @@
 
   const GROUPS = { "text-style": TEXT_STYLE };
 
+  // the range of a key in each unit that it can be in (the first is the default)
+  const UNITS = {
+    size: { pt: { min: 4, max: 96, step: 0.5 }, em: { min: 0.3, max: 5, step: 0.05 } },
+    "space-before": { pt: { min: 0, max: 100, step: 1 }, em: { min: 0, max: 6, step: 0.05 } },
+    "space-after": { pt: { min: 0, max: 100, step: 1 }, em: { min: 0, max: 6, step: 0.05 } },
+  };
+
   // What `use: <name>` stands for in a block with the parameters `params` (the mapping of the block):
   // { settings, group: { selector, entries: [{ id, prop }] } }, or a string with the error.
   function expand(name, params, blockId) {
@@ -105,11 +117,17 @@
     const only = params.only === undefined ? Object.keys(keys) : list(params.only);
     const except = list(params.except);
     const defaults = params.defaults && typeof params.defaults === "object" ? params.defaults : {};
-    const unknown = [...only, ...except, ...Object.keys(defaults)].filter((key) => !(key in keys));
+    const units = params.units && typeof params.units === "object" ? params.units : {};
+    const unknown = [...only, ...except, ...Object.keys(defaults), ...Object.keys(units)].filter((key) => !(key in keys));
     if (unknown.length) return `"${name}" has no setting "${unknown[0]}" (known: ${Object.keys(keys).join(", ")})`;
     const used = Object.keys(keys).filter((key) => only.includes(key) && !except.includes(key));
+    for (const key of Object.keys(units)) {
+      if (!UNITS[key]) return `"${key}" has no choice of unit`;
+      if (!UNITS[key][units[key]]) return `"${key}" is in ${Object.keys(UNITS[key]).join(" or ")}, not ${units[key]}`;
+    }
     const settings = used.map((key) => {
       const setting = { ...keys[key].setting, id: `${prefix}-${key}` };
+      if (UNITS[key]) Object.assign(setting, UNITS[key][units[key] ?? "pt"], { format: units[key] ?? "pt" });
       if (key in defaults) setting.default = defaults[key];
       return setting;
     });
