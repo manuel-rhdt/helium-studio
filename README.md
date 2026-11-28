@@ -233,6 +233,21 @@ have a value. A font of "Default" and a number or colour that is unset (empty fi
 property stays in force. The default template uses it for body text, headings, code, block quotes and the
 theorem-like environments; `use` is an extension of the Style Settings format.
 
+### Your own styles
+
+The **Add style** form at the bottom of the Style sidebar makes a style: a CSS class that you apply as
+`::: {.note-style}` (a block) or `[text]{.note-style}` (a span). A new style overrides nothing; **+ Add a property…**
+picks the properties it sets (font, size, colour, spacing, hyphenation, ...), and everything else is inherited
+from where the text is, so from the document defaults. The class is made from the name; if the style sheet
+already uses it (the built-in `note`, `theorem`, ...) the class gets a `-style` suffix, and the sidebar shows the
+one to use. The properties of a style are `em`-sized, so it follows the document's size.
+
+A style is a `use: text-style` block marked `custom: true` that is appended to the style sheet
+(`public/custom-styles.js`; see the CSS view), with `only:` the list of its properties. That is also how a
+template declares an environment of its own: write the block by hand without `custom: true`, and the sidebar
+shows its controls but never rewrites it. Styles live in the style sheet, so choosing another template
+replaces them (after a confirmation, as for any edit of the style sheet).
+
 ## Google Fonts
 
 The font selects of the templates (`fonts: true` on a `variable-select`) also list the families of
