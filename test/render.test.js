@@ -139,3 +139,15 @@ test("the log lines are the ones the page parses", needsWasm, async () => {
   const { log } = await render(page("<p>x</p>", "<style>p { colr: red }</style>"));
   assert.match(log.split("\n")[0], /^\[[^\]]*\b(ERROR|WARN)\b[^\]]*\]\s*.+$/);
 });
+
+// Needs the network: the font files come from jsDelivr (skipped when they cannot be fetched).
+test("a Google font is embedded with its regular, bold, italic and bold italic faces", needsWasm, async (t) => {
+  const { embed } = require("../public/google-fonts.js");
+  const source = page('<p>Regular <b>bold</b> <i>italic</i> <b><i>both</i></b></p>', '<style>body { font-family: "Lato", sans-serif; }</style>');
+  const { html, warnings } = await embed(source);
+  if (warnings.length) return t.skip(`Google Fonts are not reachable: ${warnings[0]}`);
+  const { pdf, error } = await render(html);
+  assert.equal(error, undefined);
+  const text = pdfText(pdf);
+  for (const face of ["Lato-Regular", "Lato-Bold", "Lato-Italic", "Lato-BoldItalic"]) assert.match(text, new RegExp(`BaseFont\\s*/[A-Z]+\\+${face}\\b`));
+});
