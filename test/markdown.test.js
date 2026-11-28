@@ -78,18 +78,68 @@ test("headings lists level, text and line, ignoring code blocks", () => {
   ]);
 });
 
-test("the title block goes into <header>, the rest into <main>", () => {
-  const doc = markdown.renderDocument("# T\n\nAuthor\n\n> Abstract\n\n## One\n\ntext\n");
-  assert.match(doc, /^<header>\n<h1>T<\/h1>\n<p>Author<\/p>\n<blockquote>\n<p>Abstract<\/p>\n<\/blockquote>\n<\/header>\n<main>\n<h2>One<\/h2>/);
-  assert.match(doc, /<p>text<\/p>\n<\/main>\n$/);
+test("the front matter goes into <header>, the text into <main>", () => {
+  const doc = markdown.renderDocument("---\ntitle: T\nsubtitle: S\nauthor: Ada\ndate: 2026-11-28\nabstract: Short *abstract*.\n---\n\n## One\n\ntext\n");
+  assert.deepEqual(doc.errors, []);
+  assert.equal(doc.meta.title, "T");
+  assert.match(doc.html, /^<header>\n<h1 class="title">T<\/h1>\n<p class="subtitle">S<\/p>\n<div class="authors"><span class="author"><span class="name">Ada<\/span><\/span><\/div>\n<p class="date">2026-11-28<\/p>\n<div class="abstract">\n<p>Short <em>abstract<\/em>.<\/p>\n<\/div>\n<\/header>\n<main>\n<h2>One<\/h2>/);
+  assert.match(doc.html, /<p>text<\/p>\n<\/main>\n$/);
 });
 
-test("a rule ends the title block early and is left out", () => {
-  const doc = markdown.renderDocument("# T\n\nAuthor\n\n---\n\nFirst paragraph.\n");
-  assert.equal(doc, "<header>\n<h1>T</h1>\n<p>Author</p>\n</header>\n<main>\n<p>First paragraph.</p>\n</main>\n");
+test("authors with affiliations, other fields as divs, lang is not shown", () => {
+  const doc = markdown.renderDocument("---\nauthor:\n  - name: A\n    affiliation: U\n  - B\nto:\n  - Line 1\n  - Line 2\nlang: de\n---\nx\n");
+  assert.match(doc.html, /<span class="author"><span class="name">A<\/span><span class="affiliation">U<\/span><\/span>\n<span class="author"><span class="name">B<\/span><\/span>/);
+  assert.match(doc.html, /<div class="to">Line 1<br>\nLine 2<\/div>/);
+  assert.doesNotMatch(doc.html, /lang|>de</);
+  assert.equal(doc.meta.lang, "de");
 });
 
-test("a document without a leading h1 has no header", () => {
-  assert.equal(markdown.renderDocument("Text\n\n# Later\n"), "<main>\n<p>Text</p>\n<h1>Later</h1>\n</main>\n");
-  assert.equal(markdown.renderDocument(""), "<main>\n</main>\n");
+test("without front matter there is no header; a bad one is reported and keeps line numbers", () => {
+  assert.equal(markdown.renderDocument("Text\n\n# Later\n").html, "<main>\n<p>Text</p>\n<h1>Later</h1>\n</main>\n");
+  assert.equal(markdown.renderDocument("").html, "<main>\n</main>\n");
+  const bad = markdown.renderDocument("---\ntitle: [unclosed\n---\n# H\n");
+  assert.equal(bad.errors.length, 1);
+  assert.deepEqual(markdown.headings("---\ntitle: T\n---\n# H\n"), [{ level: 1, text: "H", line: 3 }]);
+});
+
+test("attributes on headings, links and code", () => {
+  assert.equal(render("## Intro {#sec-intro .unnumbered}"), '<h2 id="sec-intro" class="unnumbered">Intro</h2>\n');
+  assert.match(render("[x](u){target=_blank}"), /<a href="u" target="_blank">x<\/a>/);
+});
+
+test("bracketed spans", () => {
+  assert.equal(render("[Small caps]{.smallcaps}"), '<p><span class="smallcaps">Small caps</span></p>\n');
+});
+
+test("fenced divs carry id, classes and attributes, with a head span for the label", () => {
+  const html = render("::: {.theorem #thm-a title=\"Gauss\"}\nText.\n:::\n");
+  assert.equal(html, '<div class="theorem" id="thm-a" title="Gauss">\n<p><span class="head" title="Gauss"></span>Text.</p>\n</div>\n');
+  assert.equal(render("::: note\n- item\n:::\n"), '<div class="note">\n<p class="head-only"><span class="head"></span></p>\n<ul>\n<li>item</li>\n</ul>\n</div>\n');
+});
+
+test("cross-references know the kind of their target, and mark missing ones", () => {
+  const html = render("## A {#sec-a}\n\n### B {#sec-b}\n\nSee @sec-a, @sec-b, @thm-x and mail ada@sec-x.org.\n");
+  assert.match(html, /<a class="xref xref-sec xref-level-2" href="#sec-a"><span class="xref-id">sec-a<\/span><\/a>/);
+  assert.match(html, /<a class="xref xref-sec xref-level-3" href="#sec-b">/);
+  assert.match(html, /<a class="xref xref-thm xref-missing" href="#thm-x">/);
+  assert.match(html, /ada@sec-x\.org/);
+});
+
+test("the abstract can refer to the text", () => {
+  const doc = markdown.renderDocument("---\nabstract: See @tbl-a.\n---\n::: {.table #tbl-a}\nCaption.\n:::\n");
+  assert.match(doc.html, /<div class="abstract">\n<p>See <a class="xref xref-tbl" href="#tbl-a">/);
+});
+
+test("labelled equations, with braces in the math", () => {
+  assert.match(render("$$ \\{x\\} $$ {#eq-set}"), /^<div class="equation" id="eq-set"><math display="block"/);
+  assert.match(render("See @eq-set.\n\n$$x$$ {#eq-set}\n"), /class="xref xref-eq" href="#eq-set"/);
+  assert.doesNotMatch(render("$$x^{2}$$"), /equation/);
+});
+
+test("footnotes and definition lists", () => {
+  const html = render("Text.[^1]\n\n[^1]: Note.\n");
+  assert.match(html, /<sup class="footnote-ref"><a href="#fn1" id="fnref1">1<\/a><\/sup>/);
+  assert.match(html, /<section class="footnotes">\n<ol class="footnotes-list">/);
+  assert.doesNotMatch(html, /footnote-backref/);
+  assert.equal(render("Term\n: Definition\n"), "<dl>\n<dt>Term</dt>\n<dd>Definition</dd>\n</dl>\n");
 });

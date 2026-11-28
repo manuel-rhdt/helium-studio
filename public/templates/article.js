@@ -1,6 +1,7 @@
-// A scientific article in two columns: the title, the authors and the abstract (a block quote right
-// after them) span the page at the top, the text below is set in columns.
+// A scientific article in two columns: the title, the authors and the abstract (from the front matter)
+// span the page at the top, the text below is set in columns.
 (function (root) {
+  if (root.HELIUM_BLOCKS_CSS === undefined && typeof require === "function") require("./blocks.js");
   (root.HELIUM_TEMPLATES ??= []).push({
     id: "article",
     name: "Article (two columns)",
@@ -8,7 +9,7 @@
 name: Layout
 id: layout
 settings:
-  - title: "The title is the first heading; the paragraph after it holds the authors, and a block quote after that the abstract."
+  - title: "The front matter holds the title, the authors (with affiliation and email) and the abstract; they span the page above the columns."
     type: info-text
   - id: columns
     title: Columns
@@ -98,23 +99,25 @@ body {
 }
 body.hyphenate p, body.hyphenate li { hyphens: auto; }
 
-/* the title block (h1, authors, abstract) spans the page; the text in <main> is in columns */
+/* the front matter (title, authors, abstract) spans the page; the text in <main> is in columns */
 main {
   columns: var(--columns);
   column-gap: var(--column-gap);
 }
 body.column-rule main { column-rule: 0.4pt solid #999999; }
 header { text-align: center; margin-bottom: 7mm; }
-header h1 { margin: 0 0 3mm 0; font-size: calc(var(--size) * 1.7); line-height: 1.15; font-weight: bold; }
-header p { margin: 0 0 1.5mm 0; font-size: calc(var(--size) * 1.1); text-align: center; }
-header blockquote {
-  margin: 4mm 12% 0 12%;
-  padding: 0;
-  border: none;
+header .title { margin: 0 0 3mm 0; font-size: calc(var(--size) * 1.7); line-height: 1.15; font-weight: bold; }
+header .subtitle { margin: 0 0 3mm 0; font-size: calc(var(--size) * 1.2); text-align: center; }
+header .authors { margin: 0 0 2mm 0; font-size: calc(var(--size) * 1.1); }
+header .author { margin: 0 4mm; }
+header .affiliation, header .email { font-size: calc(var(--size) * 0.85); font-style: italic; }
+header .date { margin: 0; font-size: var(--size); text-align: center; }
+header .abstract {
+  margin: 5mm 12% 0 12%;
   font-size: calc(var(--size) * 0.92);
   text-align: justify;
 }
-header blockquote p { font-size: inherit; text-align: justify; }
+header .abstract p { font-size: inherit; text-align: justify; margin: 0; }
 
 p { margin: 0; text-align: justify; }
 body.indent main p + p { text-indent: 1.2em; }
@@ -122,13 +125,11 @@ body:not(.indent) main p { margin-bottom: 0.6em; }
 strong, b { font-weight: bold; }
 em, i { font-style: italic; }
 a { color: #1a4d8f; text-decoration: none; }
+a.xref, sup.footnote-ref a { color: inherit; }
 
-/* headings */
-body { counter-reset: section; }
-h2 { counter-increment: section; counter-reset: subsection; }
-h3 { counter-increment: subsection; }
-body.numbered h2::before { content: counter(section) ". "; }
-body.numbered h3::before { content: counter(section) "." counter(subsection) " "; }
+/* headings (the counters are those of the blocks at the end) */
+body.numbered main h2::before { content: counter(section) ". "; }
+body.numbered main h3::before { content: counter(section) "." counter(subsection) " "; }
 h2, h3, h4 { font-weight: bold; text-align: left; line-height: 1.2; break-after: avoid; }
 h2 { font-size: calc(var(--size) * 1.15); margin: 1.1em 0 0.45em 0; }
 h3 { font-size: var(--size); margin: 0.9em 0 0.35em 0; }
@@ -136,7 +137,7 @@ h4 { font-size: var(--size); font-style: italic; font-weight: normal; margin: 0.
 
 ul, ol { margin: 0.4em 0; padding-left: 1.4em; }
 blockquote { margin: 0.5em 1em; font-size: calc(var(--size) * 0.95); }
-math[display="block"] { margin: 0.6em 0; }
+math[display="block"] { margin-top: 0.6em; margin-bottom: 0.6em; }
 
 code { font-family: "TeX Gyre Cursor", monospace; font-size: calc(var(--size) * 0.9); }
 .codeblock {
@@ -154,59 +155,81 @@ th, td { padding: 1pt 5pt; }
 th { border-top: 0.8pt solid #000000; border-bottom: 0.5pt solid #000000; }
 tr:last-child td { border-bottom: 0.8pt solid #000000; }
 img { max-width: 100%; }
-`,
-    example: String.raw`# On the Gaussian Integral and Its Generalisations
 
-Ada Example¹ and Bert Sample²
+/* environments: small caps labels, as in many journals */
+.theorem .head, .lemma .head, .corollary .head, .proposition .head, .definition .head { font-variant-caps: small-caps; }
+` + root.HELIUM_BLOCKS_CSS,
+    example: String.raw`---
+title: On the Gaussian Integral and Its Generalisations
+author:
+  - name: Ada Example
+    affiliation: University of Examples
+  - name: Bert Sample
+    affiliation: Institute of Samples
+abstract: |
+  We revisit the Gaussian integral and its multivariate form. The front matter (title, authors,
+  abstract) spans the page; the rest of the article is set in columns. Change the number of
+  columns, the fonts and the numbering of the sections in the **Style** panel.
+---
 
-> **Abstract.** We revisit the Gaussian integral $\int e^{-x^2}\,dx = \sqrt\pi$ and its
-> multivariate form. The title, the authors and this abstract span the page; the rest of the
-> article is set in two columns. Change the number of columns, the fonts and the numbering of the
-> sections in the **Style** panel.
-
-## Introduction
+## Introduction {#sec-intro}
 
 The integral of $f(x) = e^{-x^2}$ over the real line is one of the most frequently encountered
-integrals in analysis, probability and mathematical physics. Its value is famously
+integrals in analysis, probability and mathematical physics.[^laplace] Its value is famously
 
-$$\int_{-\infty}^{\infty} e^{-x^2}\,dx = \sqrt{\pi}.$$
+$$\int_{-\infty}^{\infty} e^{-x^2}\,dx = \sqrt{\pi}.$$ {#eq-gauss}
 
 It appears as the normalisation of the normal distribution, in the heat kernel and in the path
 integral of the free particle. In this note we collect a few of its generalisations.
 
-## Results
+## Results {#sec-results}
 
 ### One dimension
 
-For every $a > 0$, substituting $y = \sqrt{a}\,x$ gives
+::: {.lemma #lem-scaling}
+For every $a > 0$,
+$$\int_{-\infty}^{\infty} e^{-a x^2}\,dx = \sqrt{\frac{\pi}{a}}.$$ {#eq-scaled}
+:::
 
-$$\int_{-\infty}^{\infty} e^{-a x^2}\,dx = \sqrt{\frac{\pi}{a}}.$$
+::: proof
+Substitute $y = \sqrt{a}\,x$ in @eq-gauss.
+:::
 
-Completing the square extends this to a linear term in the exponent, and differentiating with
-respect to $a$ yields all even moments of the Gaussian.
+Completing the square extends @lem-scaling to a linear term in the exponent, and differentiating
+@eq-scaled with respect to $a$ yields all even moments of the Gaussian.
 
-### Many dimensions
+### Many dimensions {#sec-many}
 
-For a symmetric positive definite matrix $A \in \mathbb{R}^{n\times n}$ the integral factorises
-in the eigenbasis of $A$:
-
+::: {.theorem #thm-multi title="Multivariate Gaussian"}
+For a symmetric positive definite matrix $A \in \mathbb{R}^{n\times n}$,
 $$\int_{\mathbb{R}^n} e^{-x^\top A x}\,d^n x = \frac{\pi^{n/2}}{\sqrt{\det A}}.$$
+:::
+
+::: proof
+Diagonalise $A$ and apply @lem-scaling to each eigenvalue.
+:::
 
 ## Discussion
 
-The proof squares the integral and switches to polar coordinates. The same idea, applied in $n$
-dimensions, gives the surface area of the unit sphere, $|S^{n-1}| = 2\pi^{n/2}/\Gamma(n/2)$.
+The proof of @eq-gauss squares the integral and switches to polar coordinates. The same idea in $n$
+dimensions gives the surface area of the unit sphere, listed in @tbl-spheres.
+
+::: {.table #tbl-spheres}
+Surface area of the unit sphere $S^{n-1}$.
 
 | $n$ | $\lvert S^{n-1}\rvert$ |
 |----|----|
 | 2 | $2\pi$ |
 | 3 | $4\pi$ |
 | 4 | $2\pi^2$ |
+:::
 
 ## Conclusion
 
 Gaussian integrals are the rare integrals that can be done in closed form in any number of
-dimensions, which is why so much of physics is built on them.
+dimensions (@thm-multi, @sec-many), which is why so much of physics is built on them.
+
+[^laplace]: Laplace computed it first, in 1774; it is named after Gauss.
 `,
   });
 })(typeof self !== "undefined" ? self : globalThis);
