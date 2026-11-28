@@ -6,7 +6,8 @@
 //   variable-number        number, written as the custom property --<id> with `format` as its unit
 //                          (`default`, `min`, `max`, `step`, `format`)
 //   variable-number-slider the same, shown as a slider
-//   variable-select        one of `options` (strings, or { label, value }), written as --<id>
+//   variable-select        one of `options` (strings, or { label, value }), written as --<id>;
+//                          with `fonts: true` the Google Fonts families of google-fonts.js are added
 //   variable-color         a #rrggbb colour, written as --<id>
 //   variable-text          free text, written as --<id> (in quotes with `quotes: true`)
 //   class-toggle           a checkbox that puts the class <id> on <body>
@@ -19,9 +20,9 @@
 // The values of all settings are added after the template as one `:root` block. umbruch does not
 // resolve var() in @page rules, so there the values are filled into the template's text instead.
 (function (root, factory) {
-  if (typeof module === "object" && module.exports) module.exports = factory(require("js-yaml"));
-  else root.HeliumStyles = factory(root.jsyaml);
-})(typeof self !== "undefined" ? self : this, function (yaml) {
+  if (typeof module === "object" && module.exports) module.exports = factory(require("js-yaml"), require("./google-fonts.js"));
+  else root.HeliumStyles = factory(root.jsyaml, root.HeliumFonts);
+})(typeof self !== "undefined" ? self : this, function (yaml, fonts) {
   "use strict";
 
   const VALUE_TYPES = new Set([
@@ -43,7 +44,7 @@
     return list
       .map((option) =>
         option && typeof option === "object"
-          ? { value: String(option.value ?? ""), label: String(option.label ?? option.value ?? "") }
+          ? { value: String(option.value ?? ""), label: String(option.label ?? option.value ?? ""), group: option.group }
           : { value: String(option), label: String(option) },
       )
       .filter((option, i, all) => all.findIndex((other) => other.value === option.value) === i);
@@ -73,6 +74,7 @@
       case "variable-select":
       case "class-select":
         setting.options = options(raw.options);
+        if (type === "variable-select" && raw.fonts && fonts) setting.options = options([...setting.options, ...fonts.options()]);
         if (type === "class-select") {
           if (setting.options.some((o) => o.value && !ID.test(o.value))) return `"${setting.id}": an option is not a class name`;
           if (raw.allowEmpty && !setting.options.some((o) => o.value === "")) setting.options.unshift({ value: "", label: "None" });

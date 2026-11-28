@@ -197,3 +197,17 @@ Actions):
 Create the Netlify site without linking the repo (or turn off its automatic builds), since the workflow does
 the deploying. The site is purely static, so there are no function limits (timeout, response size) and no
 server cost per render; Netlify compresses the `.wasm` file with Brotli.
+
+## Google Fonts
+
+The font selects of the templates (`fonts: true` on a `variable-select`) also list the families of
+`public/google-fonts.js`: a curated list of text families that have static `.ttf` files in
+[google/fonts](https://github.com/google/fonts) (SIL Open Font License). When a compile finds one of them in the
+style sheet, the page fetches its regular, bold, italic and bold italic file from jsDelivr
+(`cdn.jsdelivr.net/gh/google/fonts`), keeps them in the browser's Cache API and adds them to the document as
+`@font-face` rules with `data:` URIs. Only the font file requests leave the machine, but they tell jsDelivr which
+families are used. If a file cannot be loaded (offline), the log says so and the generic family at the end of the
+font stack is used. The WOFF/WOFF2 files of the Google Fonts CSS API and variable fonts are not usable, because umbruch reads
+neither WOFF nor variation axes (it renders a variable font at its default instance), which is why the list is
+curated. To add a family, check which `<Prefix>-Regular|Bold|Italic|BoldItalic.ttf` files exist under
+`ofl/<family>/` and add a row. `REF` in the file can pin google/fonts to a commit.

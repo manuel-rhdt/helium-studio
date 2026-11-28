@@ -60,6 +60,7 @@ settings:
   - id: body-font
     title: Font
     type: variable-select
+    fonts: true
     default: '"TeX Gyre Termes", serif'
     options:
       - label: TeX Gyre Termes (serif)
@@ -113,6 +114,7 @@ settings:
   - id: heading-font
     title: Font
     type: variable-select
+    fonts: true
     default: var(--body-font)
     options:
       - label: Same as body

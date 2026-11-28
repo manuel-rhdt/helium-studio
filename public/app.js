@@ -252,7 +252,14 @@
       case "variable-select":
       case "class-select":
         input = document.createElement("select");
-        for (const option of setting.options) input.add(new Option(option.label, option.value));
+        for (const option of setting.options) {
+          let parent = input;
+          if (option.group) {
+            parent = [...input.children].find((g) => g.label === option.group);
+            if (!parent) input.append((parent = Object.assign(document.createElement("optgroup"), { label: option.group })));
+          }
+          parent.append(new Option(option.label, option.value));
+        }
         input.value = value;
         input.onchange = () => apply(input.value);
         break;
@@ -405,9 +412,14 @@
     $("recompile-label").textContent = "Compiling…";
     setStatus("");
 
-    const result = await renderInWorker(buildHtml());
-    if (markdownErrors.length) {
-      result.log = [...markdownErrors.map((e) => `[WARN markdown] ${e}`), result.log].filter(Boolean).join("\n");
+    // Google Fonts that the style names are fetched (once, then cached) and embedded for the renderer
+    setStatus("");
+    const fonts = await HeliumFonts.embed(buildHtml());
+    const result = await renderInWorker(fonts.html);
+    if (markdownErrors.length || fonts.warnings.length) {
+      result.log = [...markdownErrors.map((e) => `[WARN markdown] ${e}`), ...fonts.warnings, result.log]
+        .filter(Boolean)
+        .join("\n");
     }
 
     if (result.ok) {

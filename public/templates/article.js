@@ -50,6 +50,7 @@ settings:
   - id: font
     title: Font
     type: variable-select
+    fonts: true
     default: '"TeX Gyre Termes", serif'
     options:
       - label: TeX Gyre Termes (serif)

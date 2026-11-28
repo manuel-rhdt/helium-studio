@@ -45,6 +45,7 @@ settings:
   - id: font
     title: Font
     type: variable-select
+    fonts: true
     default: '"TeX Gyre Heros", sans-serif'
     options:
       - label: TeX Gyre Heros (sans)

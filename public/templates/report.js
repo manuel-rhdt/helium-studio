@@ -29,6 +29,7 @@ settings:
   - id: font
     title: Body font
     type: variable-select
+    fonts: true
     default: '"TeX Gyre Termes", serif'
     options:
       - label: TeX Gyre Termes (serif)
@@ -38,6 +39,7 @@ settings:
   - id: heading-font
     title: Heading font
     type: variable-select
+    fonts: true
     default: '"TeX Gyre Heros", sans-serif'
     options:
       - label: TeX Gyre Heros (sans)
