@@ -1,7 +1,8 @@
 // A letter in the layout of DIN 5008 (form B): the sender at the top, the recipient's address where the
-// window of a DL envelope is, fold marks. The sender is set in the Style sidebar; the letter itself is
-// Markdown (see `example`).
+// window of a DL envelope is, fold marks. The sender is set in the Style sidebar; the recipient, date and
+// subject come from the front matter of the letter (see `example`).
 (function (root) {
+  if (root.HELIUM_BLOCKS_CSS === undefined && typeof require === "function") require("./blocks.js");
   (root.HELIUM_TEMPLATES ??= []).push({
     id: "letter",
     name: "Letter (DIN 5008)",
@@ -9,7 +10,7 @@
 name: Sender
 id: sender
 settings:
-  - title: The first paragraph of the letter is the recipient's address (end its lines with a backslash), the second the place and date.
+  - title: "The front matter of the letter holds the recipient (to), the place and date (date) and the subject (subject)."
     type: info-text
   - id: sender-name
     title: Name
@@ -104,11 +105,19 @@ body::before {
   color: var(--accent);
   content: var(--sender-name);
 }
-main { position: relative; }
-main::before {
+/* the front matter: the recipient (to), the place and date (date), the subject (subject) */
+header {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+/* the address of the sender, at the right of the letterhead: the text area is 165 mm wide and the
+   address field starts 5 mm left of it and 25 mm below its top */
+header .to::after {
   position: absolute;
   top: -25mm;
-  right: 0;
+  left: 90mm;
+  width: 80mm;
   text-align: right;
   white-space: pre-line;
   font-size: 9pt;
@@ -117,17 +126,17 @@ main::before {
   content: var(--sender-street) "\a" var(--sender-city) "\a" var(--sender-contact);
 }
 
-/* the recipient */
-main > p:first-child {
+/* the recipient, in the address field */
+header .to {
+  order: 1;
   position: relative;
   margin: 0 0 0 -5mm;
   width: 85mm;
   height: 45mm;
   padding-top: 17.7mm;
   box-sizing: border-box;
-  text-align: left;
 }
-body.return-address main > p:first-child::after {
+body.return-address header .to::before {
   position: absolute;
   top: 0;
   left: 0;
@@ -138,9 +147,10 @@ body.return-address main > p:first-child::after {
   color: #555555;
   content: var(--sender-name) " · " var(--sender-street) " · " var(--sender-city);
 }
-
-/* place and date, then the subject */
-main > p:first-child + p { margin: 8.46mm 0 8.46mm 0; text-align: right; }
+header .date { order: 2; margin: 8.46mm 0 0 0; text-align: right; }
+header .subject { order: 3; margin: 8.46mm 0 0 0; font-weight: bold; }
+header > * { order: 4; }
+main { margin-top: 8.46mm; }
 
 p { margin: 0 0 1em 0; text-align: var(--align); }
 strong, b { font-weight: bold; }
@@ -162,8 +172,8 @@ body.fold-marks::after {
   border-bottom: 0.4pt solid #999999;
   content: "";
 }
-/* main begins 45 mm from the top and 25 mm from the left of the page */
-body.fold-marks main::after {
+/* the header begins 45 mm from the top and 25 mm from the left of the page */
+body.fold-marks header::after {
   position: absolute;
   left: -20mm;
   top: 103.5mm;
@@ -173,20 +183,21 @@ body.fold-marks main::after {
 }
 
 h1, h2, h3 { font-size: var(--size); font-weight: bold; margin: 1em 0 0.3em 0; }
-`,
-    example: String.raw`Erika Mustermann\
-Musterstraße 12\
-12345 Musterstadt
-
-Berlin, 28 November 2026
-
-**Your enquiry of 14 November 2026**
+` + root.HELIUM_BLOCKS_CSS,
+    example: String.raw`---
+to: |
+  Erika Mustermann
+  Musterstraße 12
+  12345 Musterstadt
+date: Berlin, 28 November 2026
+subject: Your enquiry of 14 November 2026
+---
 
 Dear Ms Mustermann,
 
-thank you for your letter. This template follows DIN 5008: your address and name are in the
-**Style** panel, the recipient's address is the first paragraph (one line per line, each but the
-last ending in a backslash), the place and date the second.
+thank you for your letter. This template follows DIN 5008: your name and address are set in the
+**Style** panel, and the recipient, the date and the subject in the front matter at the top of the
+text (the lines between the dashes).
 
 The address sits where the window of a DL envelope is, and the marks on the left edge show where
 to fold the page.
