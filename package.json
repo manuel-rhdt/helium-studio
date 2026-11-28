@@ -1,7 +1,7 @@
 {
   "name": "helium-studio",
   "private": true,
-  "description": "Tests for the browser-side Markdown and style code; the site itself has no build step.",
+  "description": "Tests for the browser-side Markdown and style code and the WebAssembly renderer; the site itself has no build step.",
   "scripts": {
     "test": "node --test \"test/*.test.js\""
   },

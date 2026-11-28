@@ -3,7 +3,7 @@ name: Test and deploy
 on:
   push:
     branches: [main]
-  # pick up new helium releases without a commit here: the daily run fetches the newest release and
+  # pick up new umbruch releases without a commit here: the daily run fetches the newest release and
   # deploys only when the live site still runs an older one
   schedule:
     - cron: "23 4 * * *"
@@ -29,11 +29,11 @@ jobs:
           node-version: 22
           cache: npm
 
-      # the prebuilt static helium binary, shipped with the render function
-      - name: Fetch helium
-        run: scripts/fetch-helium.sh
+      # the WebAssembly build of umbruch, served with the site and run in the browser
+      - name: Fetch umbruch
+        run: scripts/fetch-umbruch.sh
 
-      # A schedule run is only there to follow helium releases, so it is skipped when the live site
+      # A schedule run is only there to follow umbruch releases, so it is skipped when the live site
       # already runs the version that was just fetched. The version in the deploy message is how
       # the site reports what it was built with.
       - name: Decide whether to deploy
@@ -44,8 +44,8 @@ jobs:
           EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
-          version="$(cut -d' ' -f1 helium-bin/.version)"
-          echo "helium=$version" >> "$GITHUB_OUTPUT"
+          version="$(cut -d' ' -f1 public/umbruch/.version)"
+          echo "umbruch=$version" >> "$GITHUB_OUTPUT"
           case "$EVENT" in
             push|workflow_dispatch)
               echo "run=true" >> "$GITHUB_OUTPUT"
@@ -66,11 +66,11 @@ jobs:
               })'
           )" || live=""
           echo "live deploy message: ${live:-<unknown>}"
-          if [[ "$live" == *"helium $version"* ]]; then
-            echo "the live site already runs helium $version"
+          if [[ "$live" == *"umbruch $version"* ]]; then
+            echo "the live site already runs umbruch $version"
             echo "run=false" >> "$GITHUB_OUTPUT"
           else
-            echo "the live site runs an older helium, deploying $version"
+            echo "the live site runs an older umbruch, deploying $version"
             echo "run=true" >> "$GITHUB_OUTPUT"
           fi
 
@@ -85,8 +85,8 @@ jobs:
         env:
           NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
           NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
-          HELIUM: ${{ steps.deploy.outputs.helium }}
+          UMBRUCH: ${{ steps.deploy.outputs.umbruch }}
         run: >
           npx --yes netlify-cli@27.14.0 deploy --prod
-          --dir=public --functions=netlify/functions
-          --message "helium $HELIUM ${GITHUB_SHA::7} ${GITHUB_REF_NAME}"
+          --dir=public
+          --message "umbruch $UMBRUCH ${GITHUB_SHA::7} ${GITHUB_REF_NAME}"
