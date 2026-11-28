@@ -90,7 +90,9 @@ test("the example of every template renders without warnings", needsWasm, async 
   const styles = require("../public/styles.js");
   for (const template of globalThis.HELIUM_TEMPLATES) {
     const source = template.example ?? global.window.HELIUM_EXAMPLE;
-    const html = styles.buildDocument(markdown.renderDocument(source), template.css, {}, template.name);
+    const doc = markdown.renderDocument(source);
+    assert.deepEqual(doc.errors, [], template.id);
+    const html = styles.buildDocument(doc.html, template.css, {}, template.name, doc.meta.lang);
     const { pdf, error, log } = await render(html);
     assert.equal(error, undefined, template.id);
     assert.ok(isPdf(pdf), template.id);

@@ -1,6 +1,7 @@
-// A report: a title page made from the title block (the first heading, the paragraphs after it and an
-// optional summary in a block quote), numbered sections, a running header and page numbers.
+// A report: a title page made from the front matter (title, subtitle, author, date and the abstract as a
+// summary), numbered sections, a running header and page numbers.
 (function (root) {
+  if (root.HELIUM_BLOCKS_CSS === undefined && typeof require === "function") require("./blocks.js");
   (root.HELIUM_TEMPLATES ??= []).push({
     id: "report",
     name: "Report",
@@ -8,7 +9,7 @@
 name: Title page
 id: title
 settings:
-  - title: "The title page holds the first heading, the paragraphs right after it (subtitle, author, date) and a block quote after those (the summary). End it early with a line ---."
+  - title: "The title page holds the front matter: title, subtitle, author, date and the abstract (set as the summary)."
     type: info-text
   - id: title-page
     title: Title page of its own
@@ -135,38 +136,40 @@ body {
   color: #1a1a1a;
 }
 
-header { margin-bottom: 12mm; }
-header h1 {
+header { margin-bottom: 12mm; font-family: var(--heading-font); }
+header .title {
   margin: 0 0 4mm 0;
   padding-bottom: 4mm;
   border-bottom: 1.5pt solid var(--accent);
-  font-family: var(--heading-font);
   font-size: calc(var(--size) * 2.4);
   line-height: 1.1;
   font-weight: bold;
   color: var(--accent);
 }
-header p { margin: 0 0 1.5mm 0; font-family: var(--heading-font); font-size: calc(var(--size) * 1.1); color: #444444; text-align: left; }
-header p:nth-of-type(1) { font-size: calc(var(--size) * 1.35); color: #222222; margin-bottom: 8mm; }
-header blockquote {
+header .subtitle { margin: 0 0 8mm 0; font-size: calc(var(--size) * 1.35); color: #222222; text-align: left; }
+header .authors { display: flex; flex-direction: column; margin: 0 0 1.5mm 0; font-size: calc(var(--size) * 1.1); color: #444444; }
+header .author { display: block; margin: 0; }
+header .affiliation, header .email { font-size: var(--size); color: #666666; }
+header .date { margin: 0 0 1.5mm 0; font-size: calc(var(--size) * 1.1); color: #444444; text-align: left; }
+header .abstract {
   margin: 14mm 0 0 0;
   padding: 4mm 5mm;
   border-left: 2pt solid var(--accent);
   background-color: #f2f5f9;
+  font-family: var(--font);
 }
-header blockquote p { font-family: var(--font); font-size: var(--size); color: #1a1a1a; margin: 0; text-align: var(--align); }
+header .abstract::before { content: "Summary"; display: block; font-family: var(--heading-font); font-weight: bold; color: var(--accent); margin-bottom: 1.5mm; }
+header .abstract p { margin: 0 0 0.5em 0; text-align: var(--align); }
+header .abstract > p:first-child::before { content: none; }
 
 p { margin: 0 0 0.7em 0; text-align: var(--align); hyphens: auto; }
 li { text-align: var(--align); }
 strong, b { font-weight: bold; }
 em, i { font-style: italic; }
 a { color: var(--accent); text-decoration: none; }
+a.xref, sup.footnote-ref a { color: inherit; }
 
 /* headings */
-main { counter-reset: section; }
-main h2 { counter-increment: section; counter-reset: subsection; }
-main h3 { counter-increment: subsection; counter-reset: subsubsection; }
-main h4 { counter-increment: subsubsection; }
 body.numbered main h2::before { content: counter(section) "  "; }
 body.numbered main h3::before { content: counter(section) "." counter(subsection) "  "; }
 body.numbered main h4::before { content: counter(section) "." counter(subsection) "." counter(subsubsection) "  "; }
@@ -193,7 +196,7 @@ blockquote {
   border-left: 2pt solid #c8d3e0;
   color: #444444;
 }
-math[display="block"] { margin: 0.6em 0; }
+math[display="block"] { margin-top: 0.6em; margin-bottom: 0.6em; }
 
 code { font-family: "TeX Gyre Cursor", monospace; font-size: calc(var(--size) * 0.9); }
 .codeblock {
@@ -212,34 +215,39 @@ th { font-family: var(--heading-font); text-align: left; color: #ffffff; backgro
 td { padding: 2pt 8pt; border-bottom: 0.5pt solid #c8d3e0; }
 img { max-width: 100%; }
 hr { border: none; border-top: 0.5pt solid #c8d3e0; margin: 1em 0; }
-`,
-    example: String.raw`# Project Gauss
-
-Status report for the third quarter
-
-Ada Example · 28 November 2026
-
-> **Summary.** The project computed the integrals it set out to compute, two weeks ahead of
-> plan. This report collects the results, the open questions and the plan for the next quarter.
-> The first heading and the lines after it form the title page; switch it off, number the
-> sections or start each one on a new page in the **Style** panel.
+` + (root.HELIUM_BLOCKS_CSS ?? ""),
+    example: String.raw`---
+title: Project Gauss
+subtitle: Status report for the third quarter
+author: Ada Example
+date: 28 November 2026
+abstract: |
+  The project computed the integrals it set out to compute, two weeks ahead of plan. This report
+  collects the results (@tbl-milestones), the open questions and the plan for the next quarter.
+  The front matter forms the title page; switch it off, number the sections or start each one on
+  a new page in the **Style** panel.
+---
 
 ## Background
 
 The integral of $f(x) = e^{-x^2}$ over the real line is one of the most frequently encountered
 integrals in analysis, probability and mathematical physics. Its value is famously
 
-$$\int_{-\infty}^{\infty} e^{-x^2}\,dx = \sqrt{\pi}.$$
+$$\int_{-\infty}^{\infty} e^{-x^2}\,dx = \sqrt{\pi}.$$ {#eq-gauss}
 
 ## Results
 
 ### Milestones
+
+::: {.table #tbl-milestones}
+Milestones of the quarter, planned and reached.
 
 | Milestone | Planned | Reached |
 |---|---|---|
 | One-dimensional case | July | July |
 | Linear term in the exponent | August | August |
 | Many dimensions | October | September |
+:::
 
 ### The multivariate case
 
@@ -247,14 +255,20 @@ For a symmetric positive definite matrix $A$, the integral factorises in the eig
 
 $$\int_{\mathbb{R}^n} e^{-x^\top A x}\,d^n x = \frac{\pi^{n/2}}{\sqrt{\det A}}.$$
 
-The numerical check used the following function:
+This reduces to @eq-gauss for $n = 1$ and $A = 1$.[^check] The numerical check used the following function:
+
+[^check]: The check compared against adaptive quadrature to a relative error of $10^{-12}$.
 
 ${"`".repeat(3)}python
 def gaussian(x, a=1.0):
     return math.exp(-a * x ** 2)
 ${"`".repeat(3)}
 
-## Next quarter
+## Next quarter {#sec-next}
+
+::: note
+The milestones in @tbl-milestones are on track; the items below replace the original plan.
+:::
 
 - Extend the results to complex $A$ with positive definite real part.
 - Write up the surface area of the unit sphere, $|S^{n-1}| = 2\pi^{n/2}/\Gamma(n/2)$.

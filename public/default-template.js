@@ -3,6 +3,8 @@
 // Style sidebar shows, and the CSS uses them as custom properties (`var(--body-size)`) or, for
 // `class-select` and `class-toggle` settings, as classes on <body>.
 (function (root) {
+  // the shared rules for environments, figures, references, ... (loaded first in the page)
+  if (root.HELIUM_BLOCKS_CSS === undefined && typeof require === "function") require("./templates/blocks.js");
   root.HELIUM_DEFAULT_TEMPLATE = `/* @settings
 name: Page
 id: page
@@ -260,7 +262,9 @@ h6 { font-size: calc(var(--body-size) * 0.9); }
 ul, ol { margin-top: 0; margin-bottom: var(--paragraph-spacing); }
 
 a { color: var(--link-color); text-decoration: none; }
-body.link-underline a { text-decoration: underline; }
+a.xref, sup.footnote-ref a { color: inherit; }
+body.link-underline a:not(.xref) { text-decoration: underline; }
+body.link-underline sup.footnote-ref a { text-decoration: none; }
 
 blockquote {
   margin: 0 0 var(--paragraph-spacing) 0;
@@ -280,7 +284,19 @@ code { font-family: "TeX Gyre Cursor", monospace; font-size: var(--code-size); }
   text-align: left;
 }
 math[display="block"] { margin-top: var(--paragraph-spacing); margin-bottom: var(--paragraph-spacing); }
-`;
+
+/* the front matter: title, subtitle, authors, date, abstract */
+header { margin-bottom: 1.5em; }
+header .title { margin-top: 0; }
+header .subtitle { margin: 0 0 0.6em 0; font-size: calc(var(--body-size) * 1.2); }
+header .author { margin: 0 1.2em 0 0; }
+header .date { margin: 0.3em 0 0 0; color: #555555; }
+header .abstract {
+  margin: 1em 0 0 0;
+  padding-left: var(--quote-indent);
+  border-left: 3pt solid var(--quote-bar);
+}
+` + (root.HELIUM_BLOCKS_CSS ?? "");
   // first in the list of templates (public/templates/*.js add the others)
   (root.HELIUM_TEMPLATES ??= []).unshift({ id: "default", name: "Default", css: root.HELIUM_DEFAULT_TEMPLATE });
 })(typeof self !== "undefined" ? self : globalThis);

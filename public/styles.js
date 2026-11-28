@@ -236,12 +236,12 @@
   const escapeHtml = (text) =>
     text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-  function buildDocument(bodyHtml, template, values, title) {
+  function buildDocument(bodyHtml, template, values, title, lang) {
     const { css, classes } = build(template, values);
     // `</style` would end the style element early
     const safeCss = css.replace(/<\/(style)/gi, "<\\/$1");
     return `<!DOCTYPE html>
-<html lang="en">
+<html lang="${escapeHtml(lang || "en")}">
 <head>
 <meta charset="utf-8">
 <title>${escapeHtml(title || "Document")}</title>

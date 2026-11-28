@@ -1,14 +1,43 @@
 // Markdown (markdown-it) with TeX math (Temml -> MathML), producing the HTML that helium renders.
 //
-// Works in the browser (globals `markdownit` and `temml`, exposed as `HeliumMarkdown`) and in Node
-// (`require`), so it can be unit-tested.
+// Besides CommonMark it understands the Pandoc extensions that give a document structure a style sheet
+// can work with (as Pandoc and Quarto write them):
+//
+//   ---\ntitle: ...\n---        YAML front matter: title, subtitle, author, date, abstract, lang and
+//                               any other field; rendered as <header> (see renderDocument)
+//   ## Heading {#sec-intro}     attributes {#id .class key=value} on blocks and inline elements
+//   ::: {.theorem #thm-x}       fenced divs (classes, id, attributes), which nest with longer fences
+//   [text]{.smallcaps}          bracketed spans
+//   $$ x $$ {#eq-x}             a labelled equation: <div class="equation" id="eq-x">
+//   @thm-x                      a cross-reference to the element with that id (see xrefs below)
+//   text[^1] / [^1]: note       footnotes (as endnotes: helium has no footnote floats)
+//   Term\n: definition          definition lists
+//
+// Works in the browser (globals, exposed as `HeliumMarkdown`) and in Node (`require`), so it can be
+// unit-tested.
 (function (root, factory) {
   if (typeof module === "object" && module.exports) {
-    module.exports = factory(require("markdown-it"), require("temml"));
+    module.exports = factory(
+      require("markdown-it"),
+      require("temml"),
+      require("js-yaml"),
+      require("markdown-it-attrs"),
+      require("markdown-it-container"),
+      require("markdown-it-footnote"),
+      require("markdown-it-deflist"),
+    );
   } else {
-    root.HeliumMarkdown = factory(root.markdownit, root.temml);
+    root.HeliumMarkdown = factory(
+      root.markdownit,
+      root.temml,
+      root.jsyaml,
+      root.markdownItAttrs,
+      root.markdownitContainer,
+      root.markdownitFootnote,
+      root.markdownitDeflist,
+    );
   }
-})(typeof self !== "undefined" ? self : this, function (markdownit, temml) {
+})(typeof self !== "undefined" ? self : this, function (markdownit, temml, yaml, attrsPlugin, containerPlugin, footnotePlugin, deflistPlugin) {
   "use strict";
 
   const DOLLAR = 0x24;
@@ -66,13 +95,21 @@
     let nextLine = startLine;
     let found = false;
     let text = first.slice(2);
+    let label = null;
     for (;;) {
-      const trimmed = text.trimEnd();
+      let trimmed = text.trimEnd();
+      // a label after the closing $$: $$ ... $$ {#eq-name}
+      const labelled = trimmed.match(/\$\$\s*\{#([A-Za-z][\w:.-]*)\}$/);
+      if (labelled && !isEscaped(trimmed, labelled.index)) {
+        label = labelled[1];
+        trimmed = trimmed.slice(0, labelled.index + 2);
+      }
       if (trimmed.endsWith("$$") && !isEscaped(trimmed, trimmed.length - 2)) {
         lines.push(trimmed.slice(0, -2));
         found = true;
         break;
       }
+      label = null;
       lines.push(text);
       if (++nextLine >= endLine) break;
       text = lineText(nextLine);
@@ -85,6 +122,7 @@
     token.block = true;
     token.content = lines.join("\n").trim();
     token.markup = "$$";
+    token.meta = { id: label };
     token.map = [startLine, state.line];
     return true;
   }
@@ -93,7 +131,11 @@
     md.inline.ruler.after("escape", "math_inline", mathInline);
     md.block.ruler.before("fence", "math_block", mathBlock, { alt: ["paragraph", "reference", "blockquote", "list"] });
     md.renderer.rules.math_inline = (tokens, index) => renderMath(tokens[index].content, tokens[index].meta.display);
-    md.renderer.rules.math_block = (tokens, index) => `${renderMath(tokens[index].content, true)}\n`;
+    md.renderer.rules.math_block = (tokens, index) => {
+      const math = renderMath(tokens[index].content, true);
+      const id = tokens[index].meta?.id;
+      return id ? `<div class="equation" id="${escapeHtml(id)}">${math}</div>\n` : `${math}\n`;
+    };
   }
 
   function renderMath(tex, display) {
@@ -119,15 +161,233 @@
     return `<div class="codeblock">${lines.join("")}</div>\n`;
   }
 
+  // ---------- Pandoc extensions ----------
+
+  // Attributes as Pandoc writes them: {#id .class key=value key="value with spaces"}, or bare words
+  // (`::: note` is a div of the class note).
+  function parseAttributes(text) {
+    const result = { id: null, classes: [], attrs: [] };
+    const re = /#([^\s#.{}="']+)|\.([^\s#.{}="']+)|([A-Za-z_][\w:.-]*)=(?:"([^"]*)"|'([^']*)'|([^\s{}]+))|([A-Za-z_][\w-]*)/g;
+    for (const m of text.matchAll(re)) {
+      if (m[1]) result.id = m[1];
+      else if (m[2] || m[7]) result.classes.push(m[2] || m[7]);
+      else if (m[3]) result.attrs.push([m[3], m[4] ?? m[5] ?? m[6]]);
+    }
+    return result;
+  }
+
+  // the text after the colons of a fenced div: `note`, `{.note #id}`, `note {#id}`, trailing colons
+  function fencedDivInfo(info) {
+    return parseAttributes(info.replace(/:+\s*$/, "").replace(/[{}]/g, " "));
+  }
+
+  // Bracketed spans, [text]{.class}: the span here, its attributes from markdown-it-attrs. From
+  // markdown-it-bracketed-spans (MIT, mb21), which has no browser build.
+  function bracketedSpan(state) {
+    if (state.src.charCodeAt(state.pos) !== 0x5b) return false;
+    const labelStart = state.pos + 1;
+    const labelEnd = state.md.helpers.parseLinkLabel(state, state.pos, false);
+    if (labelEnd < 0) return false;
+    const tokens = state.tokens;
+    const last = tokens[tokens.length - 1];
+    if (
+      (tokens.length === 0 && state.level > 0) ||
+      (last && ((last.nesting < 1 && last.level !== state.level) || (last.nesting > 0 && last.level >= state.level)))
+    ) {
+      return false;
+    }
+    const pos = labelEnd + 1;
+    if (pos >= state.posMax || state.src.charCodeAt(pos) !== 0x7b) return false;
+    const max = state.posMax;
+    state.pos = labelStart;
+    state.posMax = labelEnd;
+    state.push("span_open", "span", 1);
+    state.md.inline.tokenize(state);
+    state.push("span_close", "span", -1);
+    state.pos = pos;
+    state.posMax = max;
+    return true;
+  }
+
+  // Cross-references in the manner of Quarto: @fig-x, @tbl-x, @eq-x, @sec-x, @thm-x, ... become
+  //   <a class="xref xref-thm" href="#thm-x"><span class="xref-id">thm-x</span></a>
+  // (xref-level-<n> for a heading, xref-missing if there is no such id), and the style sheet writes
+  // the text with target-counter(). The prefix is the kind of the element, as in Quarto.
+  const XREF_KINDS = ["fig", "tbl", "eq", "sec", "thm", "lem", "cor", "prp", "cnj", "def", "exm", "exr"];
+  const XREF = new RegExp(`^@((?:${XREF_KINDS.join("|")})-[\\w:.-]*[\\w])`);
+  function crossReference(state, silent) {
+    if (state.src.charCodeAt(state.pos) !== 0x40) return false;
+    if (state.pos > 0 && /[\w@.-]/.test(state.src[state.pos - 1])) return false; // ada@sec-x.org
+    const m = state.src.slice(state.pos, state.posMax).match(XREF);
+    if (!m) return false;
+    if (!silent) state.push("xref", "a", 0).meta = { id: m[1] };
+    state.pos += m[0].length;
+    return true;
+  }
+
+  // the ids of the document, with the tag of their element, for the cross-references
+  // (plus `env.knownIds`, the ids of the text, when the front matter is rendered on its own)
+  function collectIds(state) {
+    const ids = new Map(state.env.knownIds ?? []);
+    const visit = (tokens) => {
+      for (const token of tokens) {
+        const id = token.type === "math_block" ? token.meta?.id : token.nesting === 1 ? token.attrGet("id") : null;
+        if (id && !ids.has(id)) ids.set(id, token.type === "math_block" ? "div" : token.tag);
+        if (token.children) visit(token.children);
+      }
+    };
+    visit(state.tokens);
+    state.env.ids = ids;
+  }
+
+  // A fenced div starts with an empty <span class="head"> in its first paragraph (with the div's title),
+  // which style sheets use for run-in labels: `.theorem .head::before { content: "Theorem " counter(...) }`.
+  // (attr() only reads the element's own attributes, so the label cannot be made from the div.)
+  function divHeads(state) {
+    const tokens = state.tokens;
+    for (let i = tokens.length - 1; i >= 0; i--) {
+      if (tokens[i].type !== "container_div_open") continue;
+      const title = tokens[i].attrGet("title");
+      const span = `<span class="head"${title != null ? ` title="${escapeHtml(title)}"` : ""}></span>`;
+      const next = tokens[i + 1];
+      if (next?.type === "paragraph_open" && tokens[i + 2]?.type === "inline") {
+        const html = new state.Token("html_inline", "", 0);
+        html.content = span;
+        tokens[i + 2].children.unshift(html);
+      } else {
+        const block = new state.Token("html_block", "", 0);
+        block.content = `<p class="head-only">${span}</p>\n`;
+        tokens.splice(i + 1, 0, block);
+      }
+    }
+  }
+
   const md = markdownit({ html: true, linkify: true, typographer: true });
   md.use(mathPlugin);
   md.renderer.rules.fence = (tokens, index) => codeBlock(tokens[index].content);
   md.renderer.rules.code_block = (tokens, index) => codeBlock(tokens[index].content);
 
+  md.use(containerPlugin, "div", {
+    marker: ":",
+    validate: (params) => params.trim().length > 0,
+    render(tokens, index, options, env, self) {
+      const token = tokens[index];
+      if (token.nesting === 1) {
+        const { id, classes, attrs } = fencedDivInfo(token.info);
+        if (id) token.attrSet("id", id);
+        if (classes.length) token.attrSet("class", classes.join(" "));
+        for (const [name, value] of attrs) token.attrSet(name, value);
+        token.tag = "div";
+        return `${self.renderToken(tokens, index, options)}`;
+      }
+      return "</div>\n";
+    },
+  });
+  md.core.ruler.push("div_heads", divHeads);
+  md.inline.ruler.push("bracketed_span", bracketedSpan);
+  md.inline.ruler.after("escape", "xref", crossReference);
+  md.use(footnotePlugin);
+  md.use(deflistPlugin);
+  md.use(attrsPlugin, { leftDelimiter: "{", rightDelimiter: "}", allowedAttributes: [] });
+  md.core.ruler.push("collect_ids", collectIds);
+
+  md.renderer.rules.xref = (tokens, index, options, env) => {
+    const id = tokens[index].meta.id;
+    const tag = env.ids?.get(id);
+    const kind = id.slice(0, id.indexOf("-"));
+    const classes = ["xref", `xref-${kind}`];
+    if (!tag) classes.push("xref-missing");
+    else if (/^h[1-6]$/.test(tag)) classes.push(`xref-level-${tag.slice(1)}`);
+    return `<a class="${classes.join(" ")}" href="#${escapeHtml(id)}"><span class="xref-id">${escapeHtml(id)}</span></a>`;
+  };
+
+  // Footnotes for print: a plain number as the mark, and no link back from the note.
+  md.renderer.rules.footnote_ref = (tokens, index, options, env, self) => {
+    const id = self.rules.footnote_anchor_name(tokens, index, options, env, self);
+    const n = tokens[index].meta.id + 1;
+    const sub = tokens[index].meta.subId > 0 ? `:${tokens[index].meta.subId}` : "";
+    return `<sup class="footnote-ref"><a href="#fn${id}" id="fnref${id}${sub}">${n}</a></sup>`;
+  };
+  md.renderer.rules.footnote_anchor = () => "";
+  md.renderer.rules.footnote_block_open = () => '<section class="footnotes">\n<ol class="footnotes-list">\n';
+
+  // ---------- front matter ----------
+
+  // A YAML block between --- lines at the very start. Its lines are blanked rather than removed, so
+  // that the line numbers of the rest (for the outline) stay right.
+  const FRONT_MATTER = /^---[ \t]*\r?\n([\s\S]*?)\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/;
+  function splitFrontMatter(source) {
+    const m = String(source).match(FRONT_MATTER);
+    if (!m) return { meta: {}, body: String(source), errors: [] };
+    let meta;
+    try {
+      meta = yaml.load(m[1]);
+    } catch (err) {
+      return { meta: {}, body: blank(source, m[0]), errors: [`front matter: ${err.reason || err.message}${err.mark ? ` (line ${err.mark.line + 2})` : ""}`] };
+    }
+    if (meta == null) meta = {};
+    if (typeof meta !== "object" || Array.isArray(meta)) return { meta: {}, body: String(source), errors: [] }; // not front matter
+    return { meta, body: blank(source, m[0]), errors: [] };
+  }
+  const blank = (source, block) => "\n".repeat(block.split("\n").length - 1) + String(source).slice(block.length);
+
+  const scalar = (value) =>
+    value instanceof Date ? value.toISOString().slice(0, 10) : typeof value === "string" || typeof value === "number" || typeof value === "boolean" ? String(value) : null;
+  // inline Markdown, one line per line of the value (or per item of a list)
+  function inlineLines(value, env) {
+    const lines = Array.isArray(value) ? value.map(scalar).filter((v) => v != null) : (scalar(value) ?? "").split("\n");
+    return lines.map((line) => md.renderInline(line.trim(), { ...env })).filter(Boolean).join("<br>\n");
+  }
+
+  function renderAuthors(value, env) {
+    const list = Array.isArray(value) ? value : [value];
+    const authors = list
+      .map((author) => {
+        if (scalar(author) != null) return `<span class="author"><span class="name">${md.renderInline(scalar(author), { ...env })}</span></span>`;
+        if (!author || typeof author !== "object") return "";
+        const parts = ["name", "affiliation", "email"]
+          .filter((key) => scalar(author[key]) != null)
+          .map((key) => `<span class="${key}">${md.renderInline(scalar(author[key]), { ...env })}</span>`);
+        return parts.length ? `<span class="author">${parts.join("")}</span>` : "";
+      })
+      .filter(Boolean);
+    return authors.length ? `<div class="authors">${authors.join("\n")}</div>\n` : "";
+  }
+
+  // The front matter as <header>: title (h1.title), subtitle, authors, date, then every other field
+  // with a text value as <div class="field">, in the order written, and the abstract last. `lang` is
+  // the language of the document (for hyphenation) and not shown.
+  function renderHeader(meta, env = {}) {
+    const parts = [];
+    const used = new Set(["title", "subtitle", "author", "authors", "date", "abstract", "lang"]);
+    if (scalar(meta.title) != null) parts.push(`<h1 class="title">${inlineLines(meta.title, env)}</h1>\n`);
+    if (scalar(meta.subtitle) != null) parts.push(`<p class="subtitle">${inlineLines(meta.subtitle, env)}</p>\n`);
+    if (meta.author != null || meta.authors != null) parts.push(renderAuthors(meta.author ?? meta.authors, env));
+    if (scalar(meta.date) != null) parts.push(`<p class="date">${inlineLines(meta.date, env)}</p>\n`);
+    for (const [key, value] of Object.entries(meta)) {
+      if (used.has(key) || !/^[A-Za-z][\w-]*$/.test(key)) continue;
+      const html = Array.isArray(value) || scalar(value) != null ? inlineLines(value, env) : "";
+      if (html) parts.push(`<div class="${key}">${html}</div>\n`);
+    }
+    if (scalar(meta.abstract) != null) parts.push(`<div class="abstract">\n${md.render(scalar(meta.abstract), { ...env })}</div>\n`);
+    return parts.length ? `<header>\n${parts.join("")}</header>\n` : "";
+  }
+
+  // The document: { html, meta, errors }. The html is the <header> made from the front matter (if any)
+  // and <main> with the text, so that a style sheet can treat the title block on its own.
+  function renderDocument(source) {
+    const { meta, body, errors } = splitFrontMatter(source);
+    const env = {};
+    const main = md.render(body, env);
+    // the header is rendered after the text, so that it can refer to it (e.g. "see @tbl-results")
+    const html = `${renderHeader(meta, { knownIds: env.ids })}<main>\n${main}</main>\n`;
+    return { html, meta, errors };
+  }
+
   // Headings (level and text), used for the outline. Code blocks are skipped.
   function headings(source) {
     const result = [];
-    const tokens = md.parse(source, {});
+    const tokens = md.parse(splitFrontMatter(source).body, {});
     for (let i = 0; i < tokens.length; i++) {
       if (tokens[i].type !== "heading_open") continue;
       const text = tokens[i + 1].children
@@ -139,36 +399,5 @@
     return result;
   }
 
-  // The document as <header> and <main>, so that a style sheet can treat the title block on its own
-  // (a title page, a title above columns). The header is a leading h1 with the paragraphs after it
-  // (authors, date) and at most one block quote (the abstract); it ends at any other block, or at a
-  // horizontal rule (---), which is then left out. A document that does not begin with an h1 has
-  // only <main>.
-  function renderDocument(source) {
-    const env = {};
-    const tokens = md.parse(source, env);
-    // the top-level blocks as [start, end) ranges of tokens
-    const blocks = [];
-    for (let i = 0, start = 0, depth = 0; i < tokens.length; i++) {
-      depth += tokens[i].nesting;
-      if (depth === 0) {
-        blocks.push([start, i + 1, tokens[start].type]);
-        start = i + 1;
-      }
-    }
-    let end = 0;
-    let skip = 0;
-    if (blocks[0]?.[2] === "heading_open" && tokens[0].tag === "h1") {
-      end = 1;
-      while (blocks[end]?.[2] === "paragraph_open") end++;
-      if (blocks[end]?.[2] === "blockquote_open") end++;
-      if (blocks[end]?.[2] === "hr") skip = 1;
-    }
-    const renderBlocks = (list) =>
-      list.length ? md.renderer.render(tokens.slice(list[0][0], list[list.length - 1][1]), md.options, env) : "";
-    const header = end ? `<header>\n${renderBlocks(blocks.slice(0, end))}</header>\n` : "";
-    return `${header}<main>\n${renderBlocks(blocks.slice(end + skip))}</main>\n`;
-  }
-
-  return { render: (source) => md.render(source), renderDocument, headings, renderMath };
+  return { render: (source) => md.render(source), renderDocument, splitFrontMatter, headings, renderMath };
 });

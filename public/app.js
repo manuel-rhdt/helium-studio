@@ -72,18 +72,20 @@
   const htmlDoc = CodeMirror.Doc("", "htmlmixed");
   let sourceView = "markdown";
 
-  function documentTitle() {
-    return HeliumMarkdown.headings(markdownDoc.getValue())[0]?.text || state.name;
+  // the title of the PDF: the front matter's, else the first heading, else the project name
+  function documentTitle(meta) {
+    const title = typeof meta?.title === "string" ? meta.title.replace(/[*_`$]/g, "") : "";
+    return title || HeliumMarkdown.headings(markdownDoc.getValue())[0]?.text || state.name;
   }
 
   // The complete HTML document that is sent to helium.
+  // also returns the problems of the Markdown (front matter that is not valid YAML) for the log
+  let markdownErrors = [];
   function buildHtml() {
-    return HeliumStyles.buildDocument(
-      HeliumMarkdown.renderDocument(markdownDoc.getValue()),
-      state.template,
-      state.styleValues,
-      documentTitle(),
-    );
+    const { html, meta, errors } = HeliumMarkdown.renderDocument(markdownDoc.getValue());
+    markdownErrors = errors;
+    const lang = typeof meta.lang === "string" && /^[A-Za-z]{2,3}(-[A-Za-z0-9]+)*$/.test(meta.lang) ? meta.lang : "en";
+    return HeliumStyles.buildDocument(html, state.template, state.styleValues, documentTitle(meta), lang);
   }
 
   function refreshHtmlView() {
@@ -404,6 +406,9 @@
     setStatus("");
 
     const result = await renderInWorker(buildHtml());
+    if (markdownErrors.length) {
+      result.log = [...markdownErrors.map((e) => `[WARN markdown] ${e}`), result.log].filter(Boolean).join("\n");
+    }
 
     if (result.ok) {
       lastPdf = result.pdf;

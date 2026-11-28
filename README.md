@@ -6,7 +6,10 @@ WebAssembly, so there is no server-side code and no document leaves the machine.
 
 - `public/` – the static site, no build step:
   - `markdown.js` – Markdown ([markdown-it](https://github.com/markdown-it/markdown-it)) with `$…$` and
-    `$$…$$` math converted to MathML by [Temml](https://temml.org)
+    `$$…$$` math converted to MathML by [Temml](https://temml.org), YAML front matter and the Pandoc
+    extensions listed below
+  - `templates/blocks.js` – the CSS shared by all templates for those extensions (theorems, figures, numbered
+    equations, cross-references, footnotes)
   - `styles.js` – style templates: reads the `@settings` of a style sheet and builds the document's CSS
   - `default-template.js`, `templates/*.js` – the style templates (default, letter, two-column article,
     report), each with an example document
@@ -89,24 +92,64 @@ first if the style sheet was edited), and the document too while it is still the
 **Example** button loads the example of the current template.
 
 - **Default**: the plain style the studio started with.
-- **Letter (DIN 5008)**: the sender (name, address, contact) is set in the sidebar; the first paragraph of
-  the Markdown is the recipient's address, placed in the window of a DL envelope, and the second the place and
-  date. Fold and punch marks, a return address line.
-- **Article (two columns)**: the title block spans the page, the text is set in one to three columns.
-- **Report**: the title block becomes a title page, the sections are numbered (optionally each on a new page),
-  with a running header from the sidebar.
+- **Letter (DIN 5008)**: the sender (name, address, contact) is set in the sidebar; the front matter holds the
+  recipient (`to`, placed in the window of a DL envelope), the place and date (`date`) and the `subject`.
+  Fold and punch marks, a return address line.
+- **Article (two columns)**: the front matter spans the page, the text is set in one to three columns.
+- **Report**: the front matter becomes a title page (the abstract as the summary), the sections are numbered
+  (optionally each on a new page), with a running header from the sidebar.
 
 To write one, add a file to `public/templates/` that pushes `{ id, name, css, example }` onto
-`HELIUM_TEMPLATES`, and a `<script>` for it to `index.html`.
+`HELIUM_TEMPLATES`, and a `<script>` for it to `index.html`. Append `root.HELIUM_BLOCKS_CSS` to the CSS to get
+the shared blocks; its rules use `:where()`, so any rule of the template overrides them.
 
 ### Document structure
 
-The Markdown becomes `<header>` and `<main>` in the `<body>`, so that a template can treat the title block
-on its own (a title page, a title above the columns). The header is a leading `#` heading with the
-paragraphs right after it (subtitle, authors, date) and at most one block quote (the abstract or summary);
-it ends at any other block, or at a line `---`, which is then left out. A document that does not begin with
-a `#` heading has only `<main>`. umbruch does not support `column-span: all`, which is why the article
-template needs `<main>` for its columns.
+A document may begin with YAML front matter between two lines `---`. It becomes `<header>`, the text
+`<main>`, so that a template can treat the title block on its own (a title page, a title above the columns;
+umbruch does not support `column-span: all`, which is why the article needs `<main>` for its columns):
+
+```yaml
+---
+title: On Gaussian integrals        # <h1 class="title">
+subtitle: A short note              # <p class="subtitle">
+author:                             # <div class="authors"> with <span class="author">
+  - name: Ada Example               #   <span class="name">
+    affiliation: University of Examples
+    email: ada@example.org
+date: 28 November 2026              # <p class="date">
+abstract: |                         # <div class="abstract">, block Markdown, last in the header
+  We compute ...
+lang: en                            # <html lang>, for hyphenation; not shown
+to: |                               # any other field: <div class="to">, one line per line
+  Erika Mustermann
+  Musterstraße 12
+---
+```
+
+A document without front matter has only `<main>`. Errors in the YAML appear in the log.
+
+### Markdown extensions
+
+Besides math, the Markdown follows [Pandoc](https://pandoc.org/MANUAL.html) and
+[Quarto](https://quarto.org/docs/authoring/cross-references.html) where they have a syntax for something:
+
+- attributes: `## Intro {#sec-intro .unnumbered}`, `[link](url){target=_blank}`, and spans `[text]{.smallcaps}`
+- fenced divs: `::: {.theorem #thm-main title="Gauss"}` … `:::` become `<div>` with that id, class and
+  attributes; the first paragraph starts with an empty `<span class="head">` (carrying the title) for the
+  template to put the label on
+- labelled equations: `$$ … $$ {#eq-gauss}` becomes `<div class="equation" id="eq-gauss">`
+- cross-references: `@sec-intro`, `@eq-gauss`, `@fig-…`, `@tbl-…`, `@thm-…`, `@lem-…`, `@cor-…`, `@prp-…`,
+  `@cnj-…`, `@def-…`, `@exm-…`, `@exr-…` become `<a class="xref xref-sec" href="#sec-intro">`; the text
+  ("Section 2.1", "(3)", "Theorem 1") is generated by the style sheet with `target-counter()`, and a missing
+  target gets `xref-missing` (shown as ??)
+- footnotes `[^1]` (set as endnotes; umbruch has no footnote floats) and definition lists
+
+The blocks styled by `templates/blocks.js`: `theorem`, `lemma`, `corollary`, `proposition`, `conjecture`,
+`definition`, `example`, `exercise` (numbered with one shared counter), `remark`, `proof` (with ∎), `figure`
+(the last paragraph is the caption), `table` (the first paragraph is the caption), `note`, `tip`, `warning`,
+`important`, and the spans `smallcaps`, `underline`, `mark`. Sections are numbered by `h2`–`h4` in `<main>`;
+the templates decide whether to show the numbers.
 
 ## Fonts
 
@@ -118,8 +161,8 @@ the font options of `public/default-template.js` once it can.
 ## Helium's limits
 
 Helium does not implement all of HTML and CSS, so some things do not render as they would in a browser:
-Markdown tables are not laid out as tables (each row becomes a line of text), the page is always A4, and there
-is no letter spacing or `text-transform`.
+the page is always A4, there is no letter spacing or `text-transform`, no `:has()`, no footnote floats and no
+`string-set` (so no running headers taken from the text).
 
 ## Running locally
 
