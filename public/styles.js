@@ -1,187 +1,258 @@
-// Style settings for the default elements of a document, and the helium-compatible CSS built from
-// them. The `SECTIONS` schema is the single source for defaults, validation and the sidebar UI.
+// Style templates: a template is a style sheet whose `/* @settings ... */` comments declare the
+// settings that the Style sidebar shows. The format is a subset of the one of Obsidian's Style Settings
+// plugin (https://github.com/mgmeyers/obsidian-style-settings): each comment is a YAML document with a
+// `name`, an `id`, optionally `collapsed: true`, and a list of `settings`:
 //
-// Only properties helium understands are used: it has no page size (always A4), letter-spacing,
-// text-transform or small caps, and it needs `strong` and `b` set to bold explicitly.
+//   variable-number        number, written as the custom property --<id> with `format` as its unit
+//                          (`default`, `min`, `max`, `step`, `format`)
+//   variable-number-slider the same, shown as a slider
+//   variable-select        one of `options` (strings, or { label, value }), written as --<id>
+//   variable-color         a #rrggbb colour, written as --<id>
+//   variable-text          free text, written as --<id> (in quotes with `quotes: true`)
+//   class-toggle           a checkbox that puts the class <id> on <body>
+//   class-select           one of `options`, whose value is a class put on <body>
+//                          (`allowEmpty: true` adds a "None" choice)
+//   heading, info-text     a subheading (`title`) and a note (`description`) in the sidebar
+//
+// Every setting has an `id` and a `title`, and may have a `description` (a tooltip).
+//
+// The values of all settings are added after the template as one `:root` block. umbruch does not
+// resolve var() in @page rules, so there the values are filled into the template's text instead.
 (function (root, factory) {
-  if (typeof module === "object" && module.exports) module.exports = factory();
-  else root.HeliumStyles = factory();
-})(typeof self !== "undefined" ? self : this, function () {
+  if (typeof module === "object" && module.exports) module.exports = factory(require("js-yaml"));
+  else root.HeliumStyles = factory(root.jsyaml);
+})(typeof self !== "undefined" ? self : this, function (yaml) {
   "use strict";
 
-  // The fonts built into the helium binary (TeX Gyre: Times-, Helvetica- and Courier-like). helium can
-  // also use fonts installed on the system, but none are bundled with the function. [family, kind];
-  // the kind is also the generic family used as a fallback.
-  const FONTS = [
-    ["TeX Gyre Termes", "serif"],
-    ["TeX Gyre Heros", "sans-serif"],
-    ["TeX Gyre Cursor", "monospace"],
-  ];
-  const KIND_LABELS = { serif: "serif", "sans-serif": "sans", monospace: "mono" };
-  const fontLabel = ([family, kind]) => `${family} (${KIND_LABELS[kind]})`;
-  const fontOptions = FONTS.map((font) => [font[0], fontLabel(font)]);
-  const monoFontOptions = FONTS.filter(([, kind]) => kind === "monospace").map((font) => [font[0], fontLabel(font)]);
+  const VALUE_TYPES = new Set([
+    "variable-number",
+    "variable-number-slider",
+    "variable-select",
+    "variable-color",
+    "variable-text",
+    "class-toggle",
+    "class-select",
+  ]);
+  const DECORATION_TYPES = new Set(["heading", "info-text"]);
+  const ID = /^[A-Za-z_][\w-]*$/;
+  const isNumber = (value) => typeof value === "number" && Number.isFinite(value);
 
-  const num = (key, label, unit, min, max, step, def) => ({ key, label, type: "number", unit, min, max, step, default: def });
-  const color = (key, label, def) => ({ key, label, type: "color", default: def });
-  const select = (key, label, options, def) => ({ key, label, type: "select", options, default: def });
-
-  const SECTIONS = [
-    {
-      id: "page",
-      title: "Page",
-      controls: [
-        num("marginTop", "Top margin", "mm", 0, 100, 1, 25),
-        num("marginBottom", "Bottom margin", "mm", 0, 100, 1, 25),
-        num("marginLeft", "Left margin", "mm", 0, 100, 1, 25),
-        num("marginRight", "Right margin", "mm", 0, 100, 1, 25),
-        select(
-          "pageNumbers",
-          "Page numbers",
-          [["none", "None"], ["left", "Bottom left"], ["center", "Bottom center"], ["right", "Bottom right"]],
-          "center",
-        ),
-      ],
-    },
-    {
-      id: "body",
-      title: "Body text",
-      controls: [
-        select("font", "Font", fontOptions, "TeX Gyre Termes"),
-        num("size", "Font size", "pt", 6, 30, 0.5, 11),
-        num("lineHeight", "Line height", "", 1, 3, 0.05, 1.45),
-        color("color", "Text color", "#111111"),
-        select("align", "Alignment", [["left", "Left"], ["justify", "Justified"]], "left"),
-        num("paragraphSpacing", "Paragraph spacing", "pt", 0, 40, 1, 8),
-      ],
-    },
-    {
-      id: "headings",
-      title: "Headings",
-      controls: [
-        select("font", "Font", [["", "Same as body"], ...fontOptions], ""),
-        color("color", "Color", "#111111"),
-        num("h1", "Heading 1 size", "pt", 8, 60, 0.5, 22),
-        num("h2", "Heading 2 size", "pt", 8, 48, 0.5, 16),
-        num("h3", "Heading 3 size", "pt", 8, 36, 0.5, 13),
-        num("spaceAbove", "Space above", "pt", 0, 60, 1, 16),
-      ],
-    },
-    {
-      id: "code",
-      title: "Code",
-      controls: [
-        select("font", "Font", monoFontOptions, "TeX Gyre Cursor"),
-        num("size", "Font size", "pt", 6, 24, 0.5, 9.5),
-        color("background", "Block background", "#f3f4f6"),
-      ],
-    },
-    {
-      id: "quote",
-      title: "Block quotes",
-      controls: [
-        color("color", "Text color", "#555555"),
-        color("bar", "Bar color", "#c8ccd4"),
-        num("indent", "Indent", "pt", 0, 80, 1, 14),
-      ],
-    },
-    {
-      id: "links",
-      title: "Links",
-      controls: [
-        color("color", "Color", "#0645ad"),
-        select("underline", "Underline", [["yes", "Yes"], ["no", "No"]], "yes"),
-      ],
-    },
-  ];
-
-  function defaults() {
-    const result = {};
-    for (const section of SECTIONS) {
-      result[section.id] = Object.fromEntries(section.controls.map((control) => [control.key, control.default]));
-    }
-    return result;
+  // [{ value, label }] from a list of strings or { label, value } objects
+  function options(list) {
+    if (!Array.isArray(list)) return [];
+    return list
+      .map((option) =>
+        option && typeof option === "object"
+          ? { value: String(option.value ?? ""), label: String(option.label ?? option.value ?? "") }
+          : { value: String(option), label: String(option) },
+      )
+      .filter((option, i, all) => all.findIndex((other) => other.value === option.value) === i);
   }
 
-  // Merges (possibly stale or hand-edited) saved settings over the defaults, dropping anything invalid.
-  function normalize(saved) {
-    const result = defaults();
-    for (const section of SECTIONS) {
-      const source = saved && typeof saved[section.id] === "object" && saved[section.id] ? saved[section.id] : {};
-      for (const control of section.controls) {
-        const value = source[control.key];
-        if (control.type === "number") {
-          if (typeof value === "number" && Number.isFinite(value)) {
-            result[section.id][control.key] = Math.min(control.max, Math.max(control.min, value));
-          }
-        } else if (control.type === "color") {
-          if (typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value)) result[section.id][control.key] = value;
-        } else if (control.options.some(([option]) => option === value)) {
-          result[section.id][control.key] = value;
+  // Checks one setting of a @settings block; returns the cleaned-up setting or an error message.
+  function checkSetting(raw) {
+    if (!raw || typeof raw !== "object") return "a setting is not a mapping";
+    const type = raw.type;
+    const title = raw.title == null ? "" : String(raw.title);
+    const description = raw.description == null ? "" : String(raw.description);
+    if (DECORATION_TYPES.has(type)) return { type, title, description, level: raw.level };
+    if (!VALUE_TYPES.has(type)) return `"${raw.id ?? title}": unsupported type "${type}"`;
+    if (typeof raw.id !== "string" || !ID.test(raw.id)) return `"${title}": the id must be a CSS identifier`;
+    const setting = { type, id: raw.id, title: title || raw.id, description };
+
+    switch (type) {
+      case "variable-number":
+      case "variable-number-slider":
+        setting.min = isNumber(raw.min) ? raw.min : type === "variable-number-slider" ? 0 : -Infinity;
+        setting.max = isNumber(raw.max) ? raw.max : type === "variable-number-slider" ? 100 : Infinity;
+        setting.step = isNumber(raw.step) && raw.step > 0 ? raw.step : 1;
+        setting.format = raw.format == null ? "" : String(raw.format);
+        if (!isNumber(raw.default)) return `"${setting.id}": the default must be a number`;
+        setting.default = Math.min(setting.max, Math.max(setting.min, raw.default));
+        break;
+      case "variable-select":
+      case "class-select":
+        setting.options = options(raw.options);
+        if (type === "class-select") {
+          if (setting.options.some((o) => o.value && !ID.test(o.value))) return `"${setting.id}": an option is not a class name`;
+          if (raw.allowEmpty && !setting.options.some((o) => o.value === "")) setting.options.unshift({ value: "", label: "None" });
+        }
+        if (!setting.options.length) return `"${setting.id}": no options`;
+        setting.default = setting.options.some((o) => o.value === String(raw.default ?? ""))
+          ? String(raw.default)
+          : setting.options[0].value;
+        break;
+      case "variable-color":
+        setting.default = /^#[0-9a-f]{6}$/i.test(raw.default) ? raw.default.toLowerCase() : "#000000";
+        break;
+      case "variable-text":
+        setting.quotes = Boolean(raw.quotes);
+        setting.default = raw.default == null ? "" : String(raw.default);
+        break;
+      case "class-toggle":
+        setting.default = Boolean(raw.default);
+        break;
+    }
+    return setting;
+  }
+
+  // Reads the @settings comments of a template: { sections, errors }. A block or setting with an
+  // error is left out, and the rest is still used.
+  function parseTemplate(css) {
+    const sections = [];
+    const errors = [];
+    const ids = new Set();
+    const blocks = String(css).matchAll(/\/\*\s*@settings\b([\s\S]*?)\*\//g);
+    for (const [, text] of blocks) {
+      let data;
+      try {
+        data = yaml.load(text);
+      } catch (err) {
+        errors.push(`@settings: ${err.reason || err.message}${err.mark ? ` (line ${err.mark.line + 1})` : ""}`);
+        continue;
+      }
+      if (!data || typeof data !== "object" || Array.isArray(data)) {
+        errors.push("@settings: expected a mapping with name, id and settings");
+        continue;
+      }
+      const section = {
+        id: String(data.id ?? `section-${sections.length + 1}`),
+        name: String(data.name ?? data.id ?? "Settings"),
+        collapsed: Boolean(data.collapsed),
+        settings: [],
+      };
+      for (const raw of Array.isArray(data.settings) ? data.settings : []) {
+        const setting = checkSetting(raw);
+        if (typeof setting === "string") errors.push(`${section.name}: ${setting}`);
+        else if (setting.id && ids.has(setting.id)) errors.push(`${section.name}: "${setting.id}" is declared twice`);
+        else {
+          if (setting.id) ids.add(setting.id);
+          section.settings.push(setting);
         }
       }
+      sections.push(section);
+    }
+    return { sections, errors };
+  }
+
+  const valueSettings = (sections) => sections.flatMap((section) => section.settings.filter((s) => s.id));
+
+  function defaults(sections) {
+    return Object.fromEntries(valueSettings(sections).map((setting) => [setting.id, setting.default]));
+  }
+
+  // A valid value for the setting, or undefined.
+  function check(setting, value) {
+    switch (setting.type) {
+      case "variable-number":
+      case "variable-number-slider":
+        return isNumber(value) ? Math.min(setting.max, Math.max(setting.min, value)) : undefined;
+      case "variable-select":
+      case "class-select":
+        return setting.options.some((o) => o.value === value) ? value : undefined;
+      case "variable-color":
+        return typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value) ? value : undefined;
+      case "variable-text":
+        return typeof value === "string" ? value : undefined;
+      case "class-toggle":
+        return typeof value === "boolean" ? value : undefined;
+    }
+    return undefined;
+  }
+
+  // The values the template's settings have: the saved ones where they are valid, else the defaults.
+  function resolve(sections, saved) {
+    const result = defaults(sections);
+    if (!saved || typeof saved !== "object") return result;
+    for (const setting of valueSettings(sections)) {
+      const value = check(setting, saved[setting.id]);
+      if (value !== undefined) result[setting.id] = value;
     }
     return result;
   }
 
-  const fontStack = (name) => {
-    const [family, kind] = FONTS.find(([value]) => value === name) ?? FONTS[0];
-    // helium aborts when none of the listed fonts exists, so always end with a generic family
-    return `"${family}", ${kind}`;
-  };
-  const round = (value) => Math.round(value * 100) / 100;
+  const cssString = (text) => `"${text.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\a ")}"`;
 
-  function buildCss(settings) {
-    const { page, body, headings, code, quote, links } = normalize(settings);
-    const headingFont = headings.font || body.font;
-    const space = `${body.paragraphSpacing}pt`;
-
-    const pageBox = `${page.marginTop}mm ${page.marginRight}mm ${page.marginBottom}mm ${page.marginLeft}mm`;
-    const pageNumber =
-      page.pageNumbers === "none"
-        ? ""
-        : `\n  @bottom-${page.pageNumbers} { content: counter(page); font-size: 9pt; color: #555555; }`;
-
-    // helium does not inherit text-align, so it is set on the elements that hold text
-    return `@page { margin: ${pageBox};${pageNumber}
-}
-body { margin: 0; font-family: ${fontStack(body.font)}; font-size: ${body.size}pt; line-height: ${body.lineHeight}; color: ${body.color}; }
-p, li, blockquote { text-align: ${body.align}; }
-p { margin-top: 0; margin-bottom: ${space}; }
-strong, b { font-weight: bold; }
-em, i { font-style: italic; }
-h1, h2, h3, h4, h5, h6 { font-family: ${fontStack(headingFont)}; color: ${headings.color}; font-weight: bold; text-align: left; line-height: 1.2; margin-top: ${headings.spaceAbove}pt; margin-bottom: 0.4em; }
-h1 { font-size: ${headings.h1}pt; }
-h2 { font-size: ${headings.h2}pt; }
-h3 { font-size: ${headings.h3}pt; }
-h4 { font-size: ${round(body.size * 1.15)}pt; }
-h5 { font-size: ${body.size}pt; }
-h6 { font-size: ${round(body.size * 0.9)}pt; }
-ul, ol { margin-top: 0; margin-bottom: ${space}; }
-a { color: ${links.color}; text-decoration: ${links.underline === "yes" ? "underline" : "none"}; }
-blockquote { margin: 0 0 ${space} 0; padding-left: ${quote.indent}pt; border-left: 3pt solid ${quote.bar}; color: ${quote.color}; }
-code { font-family: ${fontStack(code.font)}; font-size: ${code.size}pt; }
-.codeblock { font-family: ${fontStack(code.font)}; font-size: ${code.size}pt; line-height: 1.35; background-color: ${code.background}; padding: 8pt; margin: 0 0 ${space} 0; text-align: left; }
-math[display="block"] { margin-top: ${space}; margin-bottom: ${space}; }
-`;
+  // the CSS text of a custom property's value
+  function cssValue(setting, value) {
+    switch (setting.type) {
+      case "variable-number":
+      case "variable-number-slider":
+        return `${Math.round(value * 10000) / 10000}${setting.format}`;
+      case "variable-text":
+        return setting.quotes ? cssString(value) : value;
+      default:
+        return String(value);
+    }
   }
 
-  const escapeHtml = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  // Replaces var(--name) and var(--name, fallback) in the @page rules of the style sheet.
+  function fillPageRules(css, variables) {
+    const substitute = (text) =>
+      text.replace(/var\(\s*--([\w-]+)\s*(?:,\s*([^()]*(?:\([^()]*\)[^()]*)*))?\)/g, (match, name, fallback) =>
+        name in variables ? variables[name] : fallback !== undefined ? fallback.trim() : match,
+      );
+    let out = "";
+    let at = 0;
+    for (const m of css.matchAll(/@page\b[^{]*\{/g)) {
+      if (m.index < at) continue; // inside a rule already handled
+      let depth = 0;
+      let end = m.index + m[0].length - 1;
+      for (; end < css.length; end++) {
+        if (css[end] === "{") depth++;
+        else if (css[end] === "}" && --depth === 0) break;
+      }
+      out += css.slice(at, m.index) + substitute(css.slice(m.index, end + 1));
+      at = end + 1;
+    }
+    return out + css.slice(at);
+  }
 
-  function buildDocument(bodyHtml, settings, title) {
+  // The style sheet and the classes of <body> for a template and the values of its settings.
+  function build(template, values) {
+    const { sections } = parseTemplate(template);
+    const resolved = resolve(sections, values);
+    const variables = {};
+    const classes = [];
+    for (const setting of valueSettings(sections)) {
+      const value = resolved[setting.id];
+      if (setting.type === "class-toggle") {
+        if (value) classes.push(setting.id);
+      } else if (setting.type === "class-select") {
+        if (value) classes.push(value);
+      } else {
+        variables[setting.id] = cssValue(setting, value);
+      }
+    }
+    const declarations = Object.entries(variables).map(([name, value]) => `  --${name}: ${value};`);
+    // the @settings comments are for the sidebar; the document does not need them
+    const sheet = String(template).replace(/\/\*\s*@settings\b[\s\S]*?\*\/\n?/g, "");
+    const css = `${fillPageRules(sheet, variables).trimStart().trimEnd()}\n${
+      declarations.length ? `\n/* the values of the settings */\n:root {\n${declarations.join("\n")}\n}\n` : ""
+    }`;
+    return { css, classes };
+  }
+
+  const escapeHtml = (text) =>
+    text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+  function buildDocument(bodyHtml, template, values, title) {
+    const { css, classes } = build(template, values);
+    // `</style` would end the style element early
+    const safeCss = css.replace(/<\/(style)/gi, "<\\/$1");
     return `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <title>${escapeHtml(title || "Document")}</title>
 <style>
-${buildCss(settings)}</style>
+${safeCss}</style>
 </head>
-<body>
+<body${classes.length ? ` class="${escapeHtml(classes.join(" "))}"` : ""}>
 ${bodyHtml}</body>
 </html>
 `;
   }
 
-  return { FONTS, SECTIONS, defaults, normalize, buildCss, buildDocument };
+  return { parseTemplate, defaults, resolve, check, build, fillPageRules, buildDocument };
 });

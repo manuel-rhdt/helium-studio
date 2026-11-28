@@ -56,9 +56,10 @@ test("renders a document to a PDF without noise in the log", needsWasm, async ()
 test("renders the example document with math", needsWasm, async () => {
   global.window = {};
   require("../public/example.js");
+  require("../public/default-template.js");
   const markdown = require("../public/markdown.js");
   const styles = require("../public/styles.js");
-  const html = styles.buildDocument(markdown.render(global.window.HELIUM_EXAMPLE), styles.defaults(), "Example");
+  const html = styles.buildDocument(markdown.render(global.window.HELIUM_EXAMPLE), globalThis.HELIUM_DEFAULT_TEMPLATE, {}, "Example");
   const { pdf, error, pages } = await render(html);
   assert.equal(error, undefined);
   assert.ok(isPdf(pdf));
@@ -66,15 +67,30 @@ test("renders the example document with math", needsWasm, async () => {
   assert.ok(pdf.length < 1024 * 1024, "the PDF is small because fonts are subset");
 });
 
-test("renders every font of the sidebar", needsWasm, async () => {
+test("renders every font of the default template, without warnings about its style sheet", needsWasm, async () => {
+  require("../public/default-template.js");
   const styles = require("../public/styles.js");
-  for (const [family] of styles.FONTS) {
-    const settings = styles.defaults();
-    settings.body.font = family;
-    const { pdf, error } = await render(styles.buildDocument("<p>Some <strong>bold</strong> and <em>italic</em> text.</p>", settings, family));
-    assert.equal(error, undefined, family);
-    assert.ok(isPdf(pdf), family);
+  const template = globalThis.HELIUM_DEFAULT_TEMPLATE;
+  const font = styles.parseTemplate(template).sections.flatMap((s) => s.settings).find((s) => s.id === "body-font");
+  for (const { value } of font.options) {
+    const html = styles.buildDocument("<p>Some <strong>bold</strong> and <em>italic</em> text.</p>", template, { "body-font": value }, "t");
+    const { pdf, error, log } = await render(html);
+    assert.equal(error, undefined, value);
+    assert.ok(isPdf(pdf), value);
+    assert.equal(log, "", value);
   }
+});
+
+test("page numbers follow the setting", needsWasm, async () => {
+  require("../public/default-template.js");
+  const styles = require("../public/styles.js");
+  const template = globalThis.HELIUM_DEFAULT_TEMPLATE;
+  const body = `<p>${"word ".repeat(1500)}</p>`;
+  const numbered = await render(styles.buildDocument(body, template, {}, "t"));
+  const plain = await render(styles.buildDocument(body, template, { "page-numbers": "page-numbers-none" }, "t"));
+  assert.ok(numbered.pages >= 2);
+  assert.equal(numbered.log, "");
+  assert.ok(Buffer.from(numbered.pdf).length > Buffer.from(plain.pdf).length, "the numbered PDF draws more");
 });
 
 test("only the built-in fonts exist, so the output does not depend on the machine", needsWasm, async () => {

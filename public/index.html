@@ -38,9 +38,12 @@
         <button data-side-tab="outline" role="tab">Outline</button>
       </div>
       <div class="side-body" id="style-panel">
-        <p class="side-note">Look of the default elements in your document.</p>
+        <p class="side-note">Settings of the style sheet (CSS view above the editor).</p>
         <div id="style-controls"></div>
-        <button class="reset-btn" id="reset-style">Reset styles</button>
+        <div class="reset-row">
+          <button class="reset-btn" id="reset-style">Reset values</button>
+          <button class="reset-btn" id="reset-template">Default style sheet</button>
+        </div>
       </div>
       <div class="side-body" id="outline-panel" hidden>
         <ul class="outline" id="outline"></ul>
@@ -52,6 +55,7 @@
         <span class="tab active" id="source-tab">main.md</span>
         <div class="source-switch" role="group" aria-label="Source view">
           <button data-source="markdown" class="active" title="Edit the Markdown">Markdown</button>
+          <button data-source="css" title="Edit the style sheet and its settings">CSS</button>
           <button data-source="html" title="Show the generated HTML">HTML</button>
         </div>
         <span class="pane-hint" id="source-hint">Ctrl/⌘ + S to recompile</span>
@@ -133,8 +137,10 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/markdown-it@14.1.0/dist/markdown-it.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/temml@0.14.0/dist/temml.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/js-yaml@4.1.0/dist/js-yaml.min.js"></script>
   <script src="markdown.js"></script>
   <script src="styles.js"></script>
+  <script src="default-template.js"></script>
   <script src="example.js"></script>
   <script src="app.js"></script>
 </body>
