@@ -139,5 +139,36 @@
     return result;
   }
 
-  return { render: (source) => md.render(source), headings, renderMath };
+  // The document as <header> and <main>, so that a style sheet can treat the title block on its own
+  // (a title page, a title above columns). The header is a leading h1 with the paragraphs after it
+  // (authors, date) and at most one block quote (the abstract); it ends at any other block, or at a
+  // horizontal rule (---), which is then left out. A document that does not begin with an h1 has
+  // only <main>.
+  function renderDocument(source) {
+    const env = {};
+    const tokens = md.parse(source, env);
+    // the top-level blocks as [start, end) ranges of tokens
+    const blocks = [];
+    for (let i = 0, start = 0, depth = 0; i < tokens.length; i++) {
+      depth += tokens[i].nesting;
+      if (depth === 0) {
+        blocks.push([start, i + 1, tokens[start].type]);
+        start = i + 1;
+      }
+    }
+    let end = 0;
+    let skip = 0;
+    if (blocks[0]?.[2] === "heading_open" && tokens[0].tag === "h1") {
+      end = 1;
+      while (blocks[end]?.[2] === "paragraph_open") end++;
+      if (blocks[end]?.[2] === "blockquote_open") end++;
+      if (blocks[end]?.[2] === "hr") skip = 1;
+    }
+    const renderBlocks = (list) =>
+      list.length ? md.renderer.render(tokens.slice(list[0][0], list[list.length - 1][1]), md.options, env) : "";
+    const header = end ? `<header>\n${renderBlocks(blocks.slice(0, end))}</header>\n` : "";
+    return `${header}<main>\n${renderBlocks(blocks.slice(end + skip))}</main>\n`;
+  }
+
+  return { render: (source) => md.render(source), renderDocument, headings, renderMath };
 });

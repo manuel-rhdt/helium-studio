@@ -26,6 +26,7 @@
     source: typeof saved.source === "string" ? saved.source : window.HELIUM_EXAMPLE,
     // the style sheet with its @settings (see styles.js), and the values chosen for those settings
     template: typeof saved.template === "string" ? saved.template : window.HELIUM_DEFAULT_TEMPLATE,
+    templateId: window.HELIUM_TEMPLATES.some((t) => t.id === saved.templateId) ? saved.templateId : "default",
     styleValues: saved.styleValues && typeof saved.styleValues === "object" ? saved.styleValues : {},
     autoCompile: saved.autoCompile ?? true,
     layout: saved.layout || "split",
@@ -78,7 +79,7 @@
   // The complete HTML document that is sent to helium.
   function buildHtml() {
     return HeliumStyles.buildDocument(
-      HeliumMarkdown.render(markdownDoc.getValue()),
+      HeliumMarkdown.renderDocument(markdownDoc.getValue()),
       state.template,
       state.styleValues,
       documentTitle(),
@@ -313,9 +314,25 @@
     contentChanged();
   };
 
-  $("reset-template").onclick = () => {
-    if (state.template !== window.HELIUM_DEFAULT_TEMPLATE && !confirm("Replace your style sheet with the default one?")) return;
-    cssDoc.setValue(window.HELIUM_DEFAULT_TEMPLATE); // updates state.template through the change handler
+  // Templates (public/default-template.js and public/templates/*.js): choosing one replaces the style
+  // sheet, and the document too while it is still the example of a template.
+  const templates = window.HELIUM_TEMPLATES;
+  const exampleOf = (id) => templates.find((t) => t.id === id)?.example ?? window.HELIUM_EXAMPLE;
+  const templateSelect = $("template-select");
+  for (const t of templates) templateSelect.add(new Option(t.name, t.id));
+  templateSelect.value = state.templateId;
+  templateSelect.onchange = () => {
+    const next = templates.find((t) => t.id === templateSelect.value);
+    const edited = !templates.some((t) => t.css === state.template);
+    if (edited && !confirm(`Replace your edited style sheet with the template “${next.name}”?`)) {
+      templateSelect.value = state.templateId;
+      return;
+    }
+    const showsExample = templates.some((t) => exampleOf(t.id) === markdownDoc.getValue());
+    state.templateId = next.id;
+    cssDoc.setValue(next.css); // updates state.template and the sidebar through the change handler
+    if (showsExample) markdownDoc.setValue(exampleOf(next.id));
+    persist();
   };
 
   // ---------- compile ----------
@@ -611,8 +628,10 @@
   document.title = `${state.name} - Helium Studio`;
 
   $("reset-doc").onclick = () => {
-    if (markdownDoc.getValue() !== window.HELIUM_EXAMPLE && !confirm("Replace the current document with the example?")) return;
-    markdownDoc.setValue(window.HELIUM_EXAMPLE);
+    const example = exampleOf(state.templateId);
+    const isExample = templates.some((t) => exampleOf(t.id) === markdownDoc.getValue());
+    if (!isExample && !confirm("Replace the current document with the example?")) return;
+    markdownDoc.setValue(example);
     compile();
   };
 

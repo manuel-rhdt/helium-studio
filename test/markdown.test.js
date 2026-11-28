@@ -77,3 +77,19 @@ test("headings lists level, text and line, ignoring code blocks", () => {
     { level: 2, text: "Two with code and x", line: 8 },
   ]);
 });
+
+test("the title block goes into <header>, the rest into <main>", () => {
+  const doc = markdown.renderDocument("# T\n\nAuthor\n\n> Abstract\n\n## One\n\ntext\n");
+  assert.match(doc, /^<header>\n<h1>T<\/h1>\n<p>Author<\/p>\n<blockquote>\n<p>Abstract<\/p>\n<\/blockquote>\n<\/header>\n<main>\n<h2>One<\/h2>/);
+  assert.match(doc, /<p>text<\/p>\n<\/main>\n$/);
+});
+
+test("a rule ends the title block early and is left out", () => {
+  const doc = markdown.renderDocument("# T\n\nAuthor\n\n---\n\nFirst paragraph.\n");
+  assert.equal(doc, "<header>\n<h1>T</h1>\n<p>Author</p>\n</header>\n<main>\n<p>First paragraph.</p>\n</main>\n");
+});
+
+test("a document without a leading h1 has no header", () => {
+  assert.equal(markdown.renderDocument("Text\n\n# Later\n"), "<main>\n<p>Text</p>\n<h1>Later</h1>\n</main>\n");
+  assert.equal(markdown.renderDocument(""), "<main>\n</main>\n");
+});

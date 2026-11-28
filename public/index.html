@@ -38,11 +38,14 @@
         <button data-side-tab="outline" role="tab">Outline</button>
       </div>
       <div class="side-body" id="style-panel">
+        <label class="control template-picker">
+          <span>Template</span>
+          <span class="field"><select id="template-select"></select></span>
+        </label>
         <p class="side-note">Settings of the style sheet (CSS view above the editor).</p>
         <div id="style-controls"></div>
         <div class="reset-row">
           <button class="reset-btn" id="reset-style">Reset values</button>
-          <button class="reset-btn" id="reset-template">Default style sheet</button>
         </div>
       </div>
       <div class="side-body" id="outline-panel" hidden>
@@ -141,6 +144,9 @@
   <script src="markdown.js"></script>
   <script src="styles.js"></script>
   <script src="default-template.js"></script>
+  <script src="templates/letter.js"></script>
+  <script src="templates/article.js"></script>
+  <script src="templates/report.js"></script>
   <script src="example.js"></script>
   <script src="app.js"></script>
 </body>
