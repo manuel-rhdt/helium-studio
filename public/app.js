@@ -24,7 +24,10 @@
   const state = {
     name: saved.name || "Untitled Document",
     source: typeof saved.source === "string" ? saved.source : window.HELIUM_EXAMPLE,
-    style: HeliumStyles.normalize(saved.style),
+    // the style sheet with its @settings (see styles.js), and the values chosen for those settings
+    template: typeof saved.template === "string" ? saved.template : window.HELIUM_DEFAULT_TEMPLATE,
+    templateId: window.HELIUM_TEMPLATES.some((t) => t.id === saved.templateId) ? saved.templateId : "default",
+    styleValues: saved.styleValues && typeof saved.styleValues === "object" ? saved.styleValues : {},
     autoCompile: saved.autoCompile ?? true,
     layout: saved.layout || "split",
     editorWidth: saved.editorWidth || null,
@@ -46,7 +49,8 @@
 
   // ---------- editor ----------
 
-  // The editor shows the Markdown source, or (read-only) the HTML document generated from it.
+  // The editor shows the Markdown source, the style template (CSS), or (read-only) the HTML document
+  // generated from both.
   const editor = CodeMirror($("editor-host"), {
     value: state.source,
     mode: "markdown",
@@ -64,6 +68,7 @@
     },
   });
   const markdownDoc = editor.getDoc();
+  const cssDoc = CodeMirror.Doc(state.template, "css");
   const htmlDoc = CodeMirror.Doc("", "htmlmixed");
   let sourceView = "markdown";
 
@@ -73,7 +78,12 @@
 
   // The complete HTML document that is sent to helium.
   function buildHtml() {
-    return HeliumStyles.buildDocument(HeliumMarkdown.render(markdownDoc.getValue()), state.style, documentTitle());
+    return HeliumStyles.buildDocument(
+      HeliumMarkdown.renderDocument(markdownDoc.getValue()),
+      state.template,
+      state.styleValues,
+      documentTitle(),
+    );
   }
 
   function refreshHtmlView() {
@@ -101,16 +111,26 @@
     contentChanged();
   });
 
+  cssDoc.on("change", () => {
+    state.template = cssDoc.getValue();
+    buildStylePanel();
+    contentChanged();
+  });
+
   function setSourceView(view) {
     sourceView = view;
     for (const b of document.querySelectorAll(".source-switch button")) {
       b.classList.toggle("active", b.dataset.source === view);
     }
     const isHtml = view === "html";
-    $("source-tab").textContent = isHtml ? "document.html" : "main.md";
-    $("source-hint").textContent = isHtml ? "Generated from your Markdown and Style · read-only" : "Ctrl/⌘ + S to recompile";
+    $("source-tab").textContent = { markdown: "main.md", css: "style.css", html: "document.html" }[view];
+    $("source-hint").textContent = isHtml
+      ? "Generated from your Markdown and Style · read-only"
+      : view === "css"
+        ? "@settings comments define the Style sidebar"
+        : "Ctrl/⌘ + S to recompile";
     editor.setOption("readOnly", isHtml);
-    editor.swapDoc(isHtml ? htmlDoc : markdownDoc);
+    editor.swapDoc({ markdown: markdownDoc, css: cssDoc, html: htmlDoc }[view]);
     if (isHtml) refreshHtmlView();
     editor.refresh();
   }
@@ -154,68 +174,165 @@
   }
   for (const b of document.querySelectorAll("[data-side-tab]")) b.onclick = () => setSideTab(b.dataset.sideTab);
 
-  // The style panel is generated from the schema in styles.js.
-  const styleControls = [];
+  // The style panel is generated from the @settings comments of the template (see styles.js). It is
+  // rebuilt only when those change, so that editing the rest of the CSS keeps the focus and the open
+  // sections.
+  let panelKey = null;
+  const openSections = new Map(); // section id -> open, as the user left it
   function buildStylePanel() {
+    const { sections, errors } = HeliumStyles.parseTemplate(state.template);
+    const key = JSON.stringify([sections, errors]);
+    if (key === panelKey) return;
+    panelKey = key;
+
+    const values = HeliumStyles.resolve(sections, state.styleValues);
     const panel = $("style-controls");
     panel.textContent = "";
-    for (const section of HeliumStyles.SECTIONS) {
+
+    for (const message of errors) {
+      const p = document.createElement("p");
+      p.className = "template-error";
+      p.textContent = message;
+      panel.appendChild(p);
+    }
+    if (!sections.length) {
+      const p = document.createElement("p");
+      p.className = "side-note";
+      p.textContent = "The style sheet declares no settings. Add a /* @settings */ comment to it (CSS view) to get controls here.";
+      panel.appendChild(p);
+    }
+
+    for (const section of sections) {
       const details = document.createElement("details");
-      details.open = section.id === "page" || section.id === "body";
+      details.open = openSections.get(section.id) ?? !section.collapsed;
+      details.ontoggle = () => openSections.set(section.id, details.open);
       const summary = document.createElement("summary");
-      summary.textContent = section.title;
+      summary.textContent = section.name;
       details.appendChild(summary);
 
-      for (const control of section.controls) {
-        const row = document.createElement("label");
-        row.className = "control";
-        const label = document.createElement("span");
-        label.textContent = control.label;
-        row.appendChild(label);
-
-        let input;
-        const apply = (value) => {
-          state.style[section.id][control.key] = value;
-          contentChanged();
-        };
-        if (control.type === "select") {
-          input = document.createElement("select");
-          for (const [value, text] of control.options) input.add(new Option(text, value));
-          input.onchange = () => apply(input.value);
-        } else if (control.type === "color") {
-          input = document.createElement("input");
-          input.type = "color";
-          input.oninput = () => apply(input.value);
-        } else {
-          input = document.createElement("input");
-          input.type = "number";
-          input.min = control.min;
-          input.max = control.max;
-          input.step = control.step;
-          input.oninput = () => {
-            if (Number.isFinite(input.valueAsNumber)) apply(Math.min(control.max, Math.max(control.min, input.valueAsNumber)));
-          };
-          input.onblur = () => (input.value = state.style[section.id][control.key]);
+      for (const setting of section.settings) {
+        if (setting.type === "heading") {
+          const h = document.createElement("div");
+          h.className = "control-heading";
+          h.textContent = setting.title;
+          details.appendChild(h);
+          continue;
         }
-        const show = () => (input.value = state.style[section.id][control.key]);
-        show();
-        styleControls.push(show);
-
-        const field = document.createElement("span");
-        field.className = "field";
-        field.appendChild(input);
-        if (control.unit) field.append(` ${control.unit}`);
-        row.appendChild(field);
-        details.appendChild(row);
+        if (setting.type === "info-text") {
+          const p = document.createElement("p");
+          p.className = "control-info";
+          p.textContent = setting.description || setting.title;
+          details.appendChild(p);
+          continue;
+        }
+        details.appendChild(settingControl(setting, values[setting.id]));
       }
       panel.appendChild(details);
     }
   }
 
+  function settingControl(setting, value) {
+    const row = document.createElement("label");
+    row.className = "control";
+    if (setting.description) row.title = setting.description;
+    const label = document.createElement("span");
+    label.textContent = setting.title;
+    row.appendChild(label);
+    const field = document.createElement("span");
+    field.className = "field";
+
+    const apply = (v) => {
+      state.styleValues[setting.id] = v;
+      contentChanged();
+    };
+    let input;
+    switch (setting.type) {
+      case "variable-select":
+      case "class-select":
+        input = document.createElement("select");
+        for (const option of setting.options) input.add(new Option(option.label, option.value));
+        input.value = value;
+        input.onchange = () => apply(input.value);
+        break;
+      case "variable-color":
+        input = document.createElement("input");
+        input.type = "color";
+        input.value = value;
+        input.oninput = () => apply(input.value);
+        break;
+      case "variable-text":
+        input = document.createElement("input");
+        input.type = "text";
+        input.value = value;
+        input.oninput = () => apply(input.value);
+        break;
+      case "class-toggle":
+        input = document.createElement("input");
+        input.type = "checkbox";
+        input.checked = value;
+        input.onchange = () => apply(input.checked);
+        break;
+      case "variable-number-slider": {
+        input = document.createElement("input");
+        input.type = "range";
+        Object.assign(input, { min: setting.min, max: setting.max, step: setting.step, value });
+        const shown = document.createElement("span");
+        shown.className = "slider-value";
+        shown.textContent = `${value}${setting.format}`;
+        input.oninput = () => {
+          shown.textContent = `${input.valueAsNumber}${setting.format}`;
+          apply(input.valueAsNumber);
+        };
+        field.append(input, shown);
+        row.appendChild(field);
+        return row;
+      }
+      default: {
+        input = document.createElement("input");
+        input.type = "number";
+        if (Number.isFinite(setting.min)) input.min = setting.min;
+        if (Number.isFinite(setting.max)) input.max = setting.max;
+        input.step = setting.step;
+        input.value = value;
+        input.oninput = () => {
+          const v = HeliumStyles.check(setting, input.valueAsNumber);
+          if (v !== undefined) apply(v);
+        };
+        input.onblur = () => (input.value = HeliumStyles.resolve([{ settings: [setting] }], state.styleValues)[setting.id]);
+      }
+    }
+    field.appendChild(input);
+    if (setting.format && setting.type === "variable-number") field.append(` ${setting.format}`);
+    row.appendChild(field);
+    return row;
+  }
+
   $("reset-style").onclick = () => {
-    state.style = HeliumStyles.defaults();
-    for (const show of styleControls) show();
+    state.styleValues = {};
+    panelKey = null;
+    buildStylePanel();
     contentChanged();
+  };
+
+  // Templates (public/default-template.js and public/templates/*.js): choosing one replaces the style
+  // sheet, and the document too while it is still the example of a template.
+  const templates = window.HELIUM_TEMPLATES;
+  const exampleOf = (id) => templates.find((t) => t.id === id)?.example ?? window.HELIUM_EXAMPLE;
+  const templateSelect = $("template-select");
+  for (const t of templates) templateSelect.add(new Option(t.name, t.id));
+  templateSelect.value = state.templateId;
+  templateSelect.onchange = () => {
+    const next = templates.find((t) => t.id === templateSelect.value);
+    const edited = !templates.some((t) => t.css === state.template);
+    if (edited && !confirm(`Replace your edited style sheet with the template “${next.name}”?`)) {
+      templateSelect.value = state.templateId;
+      return;
+    }
+    const showsExample = templates.some((t) => exampleOf(t.id) === markdownDoc.getValue());
+    state.templateId = next.id;
+    cssDoc.setValue(next.css); // updates state.template and the sidebar through the change handler
+    if (showsExample) markdownDoc.setValue(exampleOf(next.id));
+    persist();
   };
 
   // ---------- compile ----------
@@ -511,8 +628,10 @@
   document.title = `${state.name} - Helium Studio`;
 
   $("reset-doc").onclick = () => {
-    if (markdownDoc.getValue() !== window.HELIUM_EXAMPLE && !confirm("Replace the current document with the example?")) return;
-    markdownDoc.setValue(window.HELIUM_EXAMPLE);
+    const example = exampleOf(state.templateId);
+    const isExample = templates.some((t) => exampleOf(t.id) === markdownDoc.getValue());
+    if (!isExample && !confirm("Replace the current document with the example?")) return;
+    markdownDoc.setValue(example);
     compile();
   };
 
