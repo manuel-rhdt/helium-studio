@@ -37,6 +37,14 @@ if the engine crashes or a render takes longer than 60 s.
 release, run `UMBRUCH_VERSION=v0.5.4 scripts/fetch-umbruch.sh`. To try a build from a checkout of umbruch, run
 `umbruch_wasm/build.sh` there and then `UMBRUCH_PKG=/path/to/umbruch/umbruch_wasm/pkg scripts/fetch-umbruch.sh`.
 
+## Experimental: GPU preview (`?gpu`)
+
+Open the site with `?gpu` to paint the pages with Vello GPU through WebGL2 straight from umbruch's layout, with
+no PDF in between (`GpuViewer` in `umbruch_wasm`, built with `--features gpu-output`; the released package does
+not have it, so use `UMBRUCH_PKG` as above). The renderer needs a canvas, so umbruch runs on the main thread in
+this mode and typing stalls while a document is laid out. The PDF is made in the worker only when you click
+Download. The preview is then not the PDF, so differences between the two painters show up here.
+
 ## Scripts without a built-in font
 
 The module does not contain the large Noto fallback fonts, so CJK, emoji and the less common scripts (Arabic,
