@@ -291,6 +291,28 @@
   md.use(attrsPlugin, { leftDelimiter: "{", rightDelimiter: "}", allowedAttributes: [] });
   md.core.ruler.push("collect_ids", collectIds);
 
+  // With `env.sourceLines`, every block says which lines of the source it came from (`data-src-line`, and
+  // `data-src-end`, which is the line after its last one; both from 0). The preview asks the layout where such elements were
+  // put, to scroll along with the editor. A `data-` attribute does not make a PDF destination as an `id`
+  // would, and nothing in the PDF carries it.
+  md.core.ruler.push("source_lines", (state) => {
+    if (!state.env.sourceLines) return;
+    for (const token of state.tokens) {
+      if (!token.map || token.hidden || token.type === "inline" || token.nesting === -1) continue;
+      token.attrSet("data-src-line", String(token.map[0]));
+      token.attrSet("data-src-end", String(token.map[1]));
+    }
+  });
+  // the blocks that are not drawn by `renderToken`: the attributes are put into their first tag
+  for (const name of ["fence", "code_block", "math_block"]) {
+    const rule = md.renderer.rules[name];
+    md.renderer.rules[name] = (tokens, index, ...rest) => {
+      const html = rule(tokens, index, ...rest);
+      const { map } = tokens[index];
+      return map && rest[1]?.sourceLines ? html.replace(/^(\s*<[A-Za-z][\w-]*)/, `$1 data-src-line="${map[0]}" data-src-end="${map[1]}"`) : html;
+    };
+  }
+
   md.renderer.rules.xref = (tokens, index, options, env) => {
     const id = tokens[index].meta.id;
     const tag = env.ids?.get(id);
@@ -375,9 +397,10 @@
 
   // The document: { html, meta, errors }. The html is the <header> made from the front matter (if any)
   // and <main> with the text, so that a style sheet can treat the title block on its own.
-  function renderDocument(source) {
+  // `options.sourceLines` marks the blocks with the lines they came from (see `source_lines`).
+  function renderDocument(source, options = {}) {
     const { meta, body, errors } = splitFrontMatter(source);
-    const env = {};
+    const env = { sourceLines: Boolean(options.sourceLines) };
     const main = md.render(body, env);
     // the header is rendered after the text, so that it can refer to it (e.g. "see @tbl-results")
     const html = `${renderHeader(meta, { knownIds: env.ids })}<main>\n${main}</main>\n`;

@@ -143,3 +143,17 @@ test("footnotes and definition lists", () => {
   assert.doesNotMatch(html, /footnote-backref/);
   assert.equal(render("Term\n: Definition\n"), "<dl>\n<dt>Term</dt>\n<dd>Definition</dd>\n</dl>\n");
 });
+
+test("blocks carry their source lines only when asked, also the ones drawn by custom rules", () => {
+  const source = "# Title\n\nA paragraph\nover two lines.\n\n- one\n- two\n\n```js\ncode\n```\n\n$$\nx\n$$\n";
+  const plain = markdown.renderDocument(source).html;
+  assert.doesNotMatch(plain, /data-src/);
+  const { html } = markdown.renderDocument(source, { sourceLines: true });
+  assert.match(html, /<h1 data-src-line="0" data-src-end="1">Title<\/h1>/);
+  assert.match(html, /<p data-src-line="2" data-src-end="4">A paragraph/);
+  assert.match(html, /<ul data-src-line="5" data-src-end="8">/);
+  assert.match(html, /<li data-src-line="6" data-src-end="8">two/);
+  assert.match(html, /<[a-z]+ data-src-line="8" data-src-end="11"[^>]*>/); // the code block
+  assert.match(html, /<[a-z]+ data-src-line="12" data-src-end="15"[^>]*>/); // the math block
+  assert.equal((html.match(/data-src-line/g) ?? []).length, (html.match(/data-src-end/g) ?? []).length);
+});
