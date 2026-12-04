@@ -55,10 +55,12 @@
 
   // The editor shows the Markdown source, the style template (CSS), or (read-only) the HTML document
   // generated from both.
+  // A narrow screen (a phone) shows one pane at a time and keeps the sidebar in a drawer.
+  const narrow = window.matchMedia("(max-width: 760px)");
   const editor = CodeMirror($("editor-host"), {
     value: state.source,
     mode: "markdown",
-    lineNumbers: true,
+    lineNumbers: !narrow.matches,
     lineWrapping: true,
     styleActiveLine: true,
     indentUnit: 2,
@@ -162,7 +164,8 @@
       li.title = heading.text;
       li.onclick = () => {
         if (sourceView !== "markdown") setSourceView("markdown");
-        editor.focus();
+        if (narrow.matches) workspace.classList.remove("drawer-open"); // the drawer would cover the heading
+        else editor.focus(); // (on a phone that would bring up the keyboard)
         editor.setCursor({ line: heading.line, ch: 0 });
         editor.scrollIntoView({ line: heading.line, ch: 0 }, 80);
       };
@@ -541,19 +544,35 @@
   let gpuPages = 0;
   let gpuSizes = []; // [width, height] of every page of the loaded document, in CSS pixels at 100%
   let gpuMs = 0;
+  let lastHtml = null; // what the viewer has loaded: to load it again into a new viewer
+  let gpuLost = false; // the WebGL context of the viewer has been lost
+  let gpuRecovering = false;
   let syncPoints = []; // [{ line, page, y }] by line, and by position in the document (y in CSS pixels on the page)
   let syncFollows = true; // false once the preview has been scrolled by hand, until the editor scrolls again
 
   async function startGpu() {
-    if (gpu) return gpu;
+    if (gpu && !gpuLost) return gpu;
     setStatus("Loading the renderer…");
     const mod = await import("./umbruch/umbruch_wasm.js");
     await mod.default();
     if (!mod.GpuViewer) throw new Error("this umbruch build has no GpuViewer (build it with --features gpu-output)");
     const canvas = document.createElement("canvas");
+    // A browser takes the WebGL context away from a page in the background (a phone does it readily).
+    // The renderer cannot get it back, so the next paint makes a new viewer.
+    canvas.addEventListener("webglcontextlost", (event) => {
+      event.preventDefault();
+      if (gpu?.canvas === canvas) gpuLost = true;
+    });
     const viewer = new mod.GpuViewer(canvas);
     while (!viewer.ready()) await new Promise((resolve) => requestAnimationFrame(resolve));
+    const old = gpu;
     gpu = { viewer, canvas, mod };
+    gpuLost = false;
+    try {
+      old?.viewer.free();
+    } catch {
+      /* the old viewer was lost with its context */
+    }
     return gpu;
   }
 
@@ -563,6 +582,7 @@
       await new Promise((resolve) => setTimeout(resolve)); // let the status text paint before layout blocks
       const started = performance.now();
       gpuPages = viewer.load(html);
+      lastHtml = html;
       gpuSizes = Array.from({ length: gpuPages }, (_, i) => viewer.page_size(i)); // once here, not on every zoom step
       gpuDoc++;
       syncPoints = syncPointsOf(viewer);
@@ -881,7 +901,32 @@
     return [start, start + max];
   }
 
+  // a new viewer, with the document of the lost one, to paint with again
+  async function recoverGpu() {
+    if (gpuRecovering) return;
+    gpuRecovering = true;
+    const status = $("compile-status").textContent;
+    try {
+      const { viewer } = await startGpu();
+      if (lastHtml) {
+        viewer.load(lastHtml);
+        syncPoints = syncPointsOf(viewer);
+      }
+      setStatus(status); // startGpu said that it was loading the renderer
+      paintGpuVisible();
+    } catch (err) {
+      setStatus(`The preview could not be restored: ${err?.message ?? err}`);
+    } finally {
+      gpuRecovering = false;
+    }
+  }
+
   function paintGpuVisible() {
+    if (gpu && !gpuLost && gpu.canvas.getContext("webgl2")?.isContextLost()) gpuLost = true; // the event may not have come yet
+    if (gpuLost) {
+      recoverGpu();
+      return 0;
+    }
     if (!gpu || !gpuSlots.length || gpuZooming) return 0;
     const token = ++gpuToken;
     const { viewer, canvas: glCanvas } = gpu;
@@ -954,6 +999,11 @@
     requestAnimationFrame(next);
     return took;
   }
+
+  // coming back to the page is when a lost context shows
+  document.addEventListener("visibilitychange", () => {
+    if (GPU && !document.hidden) paintGpuVisible();
+  });
 
   let gpuScrollFrame = 0;
   $("pdf-viewer").addEventListener("scroll", () => {
@@ -1039,13 +1089,41 @@
     return line + (bottom > top ? Math.min(1, Math.max(0, (info.top - top) / (bottom - top))) : 0);
   }
 
-  function syncPreview() {
+  // the line of the source at a scroll position of the preview (the other way round from previewYOfLine)
+  function lineAtPreviewY(y) {
+    const points = syncPoints;
+    if (!points.length) return null;
+    let lo = 0;
+    let hi = points.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      const at = previewY(points[mid]);
+      if (at === null) return null;
+      if (at <= y) lo = mid + 1;
+      else hi = mid;
+    }
+    if (lo === 0) {
+      const first = previewY(points[0]);
+      return first ? points[0].line * Math.max(0, y / first) : 0;
+    }
+    const a = points[lo - 1];
+    const b = points[lo];
+    if (!b) return a.line;
+    const ya = previewY(a);
+    const yb = previewY(b);
+    return yb > ya ? a.line + ((y - ya) / (yb - ya)) * (b.line - a.line) : a.line;
+  }
+
+  // Puts the preview where `line` of the source is (by default the line at the top of the editor).
+  function syncPreview(line = null) {
     if (!GPU || !state.scrollSync || !gpu || gpuZooming || sourceView !== "markdown" || !gpuSlots.length) return;
     const container = $("pdf-viewer");
+    if (!container.clientHeight) return; // not shown
     const info = editor.getScrollInfo();
     const max = Math.max(0, container.scrollHeight - container.clientHeight);
     let target;
-    if (info.top <= 0) target = 0;
+    if (line !== null) target = line <= 0 ? 0 : previewYOfLine(line);
+    else if (info.top <= 0) target = 0;
     else if (info.top + info.clientHeight >= info.height - 2) target = max; // both ends meet
     else target = previewYOfLine(editorTopLine(info));
     if (target === null || target === undefined) return;
@@ -1294,10 +1372,14 @@
       },
       { passive: false }
     );
-    // Safari reports a pinch as gesture events
+    // Safari reports a pinch as gesture events; everywhere else it is two touches
     let gestureStart = 1;
+    let gesturesSeen = false;
+    let pinch = null;
     $("pdf-viewer").addEventListener("gesturestart", (event) => {
       event.preventDefault();
+      gesturesSeen = true;
+      pinch = null;
       cancelAnimationFrame(zoomAnimation);
       gestureStart = effectiveZoom();
     });
@@ -1305,31 +1387,102 @@
       event.preventDefault();
       applyZoom(gestureStart * event.scale, event.clientX, event.clientY);
     });
+
+    // The browser's own pinch would zoom the whole page, so the viewer takes the touches (`touch-action`
+    // leaves it one finger to scroll with). The point between the fingers stays under them, which also
+    // pans.
+    const viewerElement = $("pdf-viewer");
+    viewerElement.style.touchAction = "pan-x pan-y";
+    const middle = (touches) => ({
+      x: (touches[0].clientX + touches[1].clientX) / 2,
+      y: (touches[0].clientY + touches[1].clientY) / 2,
+      spread: Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY) || 1,
+    });
+    viewerElement.addEventListener(
+      "touchstart",
+      (event) => {
+        if (event.touches.length !== 2 || gesturesSeen || !gpuSlots.length) return;
+        if (event.cancelable) event.preventDefault();
+        cancelAnimationFrame(zoomAnimation);
+        pinch = { ...middle(event.touches), zoom: effectiveZoom() };
+      },
+      { passive: false }
+    );
+    viewerElement.addEventListener(
+      "touchmove",
+      (event) => {
+        if (!pinch || event.touches.length !== 2) return;
+        if (event.cancelable) event.preventDefault();
+        const now = middle(event.touches);
+        applyZoom(pinch.zoom * (now.spread / pinch.spread), pinch.x, pinch.y);
+        viewerElement.scrollLeft += pinch.x - now.x;
+        viewerElement.scrollTop += pinch.y - now.y;
+      },
+      { passive: false }
+    );
+    const endPinch = (event) => {
+      if (event.touches.length < 2) pinch = null;
+    };
+    viewerElement.addEventListener("touchend", endPinch);
+    viewerElement.addEventListener("touchcancel", endPinch);
   }
 
   // ---------- layout ----------
 
   const workspace = $("workspace");
+  // A narrow screen has no room for both panes: the layout "split" shows the editor there.
+  const shownLayout = (layout) => (narrow.matches && layout === "split" ? "editor" : layout);
+
   function setLayout(layout) {
+    const before = workspace.dataset.layout;
+    const shown = shownLayout(layout);
+    // When one pane takes the place of the other, the new one opens at the place the old one was at
+    // (the editor and the preview are not on the screen together to scroll along with each other).
+    let handoff = null;
+    if (GPU && state.scrollSync && narrow.matches && sourceView === "markdown" && before !== shown) {
+      if (before === "editor" && shown === "pdf") handoff = { to: "pdf", line: editorTopLine(editor.getScrollInfo()) };
+      if (before === "pdf" && shown === "editor") handoff = { to: "editor", line: lineAtPreviewY($("pdf-viewer").scrollTop) };
+    }
     state.layout = layout;
-    workspace.dataset.layout = layout;
+    workspace.dataset.layout = shown;
     for (const b of document.querySelectorAll("[data-layout]")) {
-      if (b.tagName === "BUTTON") b.classList.toggle("active", b.dataset.layout === layout);
+      if (b.tagName === "BUTTON") b.classList.toggle("active", b.dataset.layout === shown);
     }
     persist();
     editor.refresh();
     drawPages();
+    if (handoff?.line != null) {
+      if (handoff.to === "pdf") {
+        syncPreview(handoff.line);
+      } else {
+        const whole = Math.min(Math.floor(handoff.line), editor.lastLine());
+        const top = editor.heightAtLine(whole, "local");
+        const height = editor.heightAtLine(whole + 1, "local") - top;
+        editor.scrollTo(null, top + (handoff.line - whole) * height);
+      }
+    }
   }
   for (const b of document.querySelectorAll(".layout-switch button")) b.onclick = () => setLayout(b.dataset.layout);
   setLayout(state.layout);
 
+  narrow.addEventListener("change", () => {
+    workspace.classList.remove("drawer-open");
+    editor.setOption("lineNumbers", !narrow.matches);
+    setLayout(state.layout);
+  });
+
   $("toggle-sidebar").onclick = () => {
+    if (narrow.matches) {
+      workspace.classList.toggle("drawer-open");
+      return;
+    }
     state.showSidebar = !state.showSidebar;
     workspace.classList.toggle("hide-sidebar", !state.showSidebar);
     persist();
     editor.refresh();
     drawPages();
   };
+  $("drawer-backdrop").onclick = () => workspace.classList.remove("drawer-open");
   workspace.classList.toggle("hide-sidebar", !state.showSidebar);
 
   const editorPane = $("editor-pane");

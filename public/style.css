@@ -54,6 +54,10 @@ html, body {
   height: 100%;
   margin: 0;
 }
+@supports (height: 100dvh) {
+  /* the visible height of a phone's browser, which the address bar and the keyboard change */
+  body { height: 100dvh; }
+}
 
 body {
   display: flex;
@@ -181,7 +185,9 @@ svg {
   flex: 1;
   display: flex;
   min-height: 0;
+  position: relative;
 }
+.drawer-backdrop { display: none; }
 
 .side-panel {
   width: 270px;
@@ -560,15 +566,52 @@ svg {
   margin: 0;
 }
 
-/* ---------- narrow screens: stack panes ---------- */
+/* ---------- narrow screens: one pane at a time, the sidebar as a drawer ---------- */
 
 @media (max-width: 760px) {
-  .brand-name, .pane-hint, #reset-doc { display: none; }
-  .side-panel { display: none; }
-  .workspace[data-layout="split"] { flex-direction: column; }
-  .workspace[data-layout="split"] .editor-pane { flex: 1 1 50% !important; }
-  .workspace[data-layout="split"] .splitter { display: none; }
-  .compile-status { display: none; }
+  .brand-name, .pane-hint, #reset-doc, .compile-status, #recompile-label, .zoom .icon-btn { display: none; }
+  .toolbar { gap: 6px; }
+  .toolbar-left, .toolbar-right { flex: none; }
+  .project-name { flex: 1 1 0; min-width: 0; }
+  .layout-switch [data-layout="split"], .splitter { display: none; }
+  .workspace[data-layout="split"] .editor-pane { flex: 1 1 0 !important; }
+  .pdf-toolbar { overflow-x: auto; scrollbar-width: none; }
+  .pdf-toolbar > * { flex: none; }
+
+  /* the sidebar slides in over the editor, from the button that otherwise hides it */
+  .side-panel,
+  .workspace.hide-sidebar .side-panel {
+    display: flex;
+    position: absolute;
+    z-index: 30;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: min(86vw, 330px);
+    transform: translateX(-102%);
+    transition: transform 0.2s ease;
+    box-shadow: none;
+  }
+  .workspace.drawer-open .side-panel { transform: none; box-shadow: 4px 0 18px rgba(0, 0, 0, 0.35); }
+  .workspace.drawer-open .drawer-backdrop {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: 20;
+    background: rgba(0, 0, 0, 0.35);
+  }
+}
+
+/* ---------- touch screens: bigger targets, and text that the browser does not zoom into ---------- */
+
+@media (pointer: coarse) {
+  .icon-btn { min-width: 40px; height: 40px; }
+  .toolbar { height: 52px; }
+  .recompile-btn, .recompile-caret { min-height: 40px; }
+  .layout-switch button, .source-switch button, .side-tabs button { min-height: 38px; }
+  input, select, textarea, .CodeMirror { font-size: 16px; }
+  .splitter { width: 14px; }
+  .dropdown { top: 44px; }
 }
 
 /* ---------- editor colours in dark mode ---------- */

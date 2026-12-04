@@ -57,6 +57,15 @@ following until the editor scrolls again. The link button in the preview toolbar
 remembered). The attributes are only added in this mode (they are `data-` attributes,
 so they make no PDF destinations the way ids would).
 
+## Phones and other narrow screens
+
+Below 760 px one pane is shown at a time (the Split layout shows the editor), and the Style/Outline sidebar is a
+drawer that the menu button slides in. The preview toolbar drops the labels and the zoom buttons. With `?gpu`, a
+pinch with two fingers zooms the preview (the point between the fingers stays under them), and switching between
+the Editor and PDF panes opens the new one at the place the other was at. A browser may take the WebGL context
+from a page in the background; the viewer then makes a new one and loads the document into it on the next paint.
+On touch screens the buttons are larger and inputs use 16 px text, which keeps iOS from zooming into them.
+
 ## Scripts without a built-in font
 
 The module does not contain the large Noto fallback fonts, so CJK, emoji and the less common scripts (Arabic,
