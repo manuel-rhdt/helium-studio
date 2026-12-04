@@ -29,9 +29,24 @@ jobs:
           node-version: 22
           cache: npm
 
-      # the WebAssembly build of umbruch, served with the site and run in the browser
-      - name: Fetch umbruch
-        run: scripts/fetch-umbruch.sh
+      # umbruch is built from source (umbruch.ref: a branch, a tag or a commit) rather than downloaded from a
+      # release, so the site can use features that are not in a release yet. This only resolves the ref to
+      # a commit; the build comes after the decision below, so a daily run that finds nothing new is cheap.
+      - name: Resolve umbruch
+        id: umbruch
+        run: |
+          set -euo pipefail
+          ref="$(tr -d '[:space:]' < umbruch.ref)"
+          if [[ "$ref" =~ ^[0-9a-f]{40}$ ]]; then
+            sha="$ref"
+          else
+            # an annotated tag lists the commit it points to on the `^{}` line
+            sha="$(git ls-remote https://github.com/manuel-rhdt/umbruch "$ref" "$ref^{}" | sort -k2 | tail -n1 | cut -f1)"
+          fi
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "could not resolve umbruch ref \"$ref\"" >&2; exit 1; }
+          echo "umbruch $ref is $sha"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "version=${sha::12}" >> "$GITHUB_OUTPUT"
 
       # A schedule run is only there to follow umbruch releases, so it is skipped when the live site
       # already runs the version that was just fetched. The version in the deploy message is how
@@ -44,7 +59,7 @@ jobs:
           EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
-          version="$(cut -d' ' -f1 public/umbruch/.version)"
+          version="${{ steps.umbruch.outputs.version }}"
           echo "umbruch=$version" >> "$GITHUB_OUTPUT"
           case "$EVENT" in
             push|workflow_dispatch)
@@ -74,6 +89,48 @@ jobs:
             echo "run=true" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Check out umbruch
+        if: steps.deploy.outputs.run == 'true'
+        uses: actions/checkout@v5
+        with:
+          repository: manuel-rhdt/umbruch
+          ref: ${{ steps.umbruch.outputs.sha }}
+          path: umbruch-src
+
+      - name: Install the Rust toolchain
+        if: steps.deploy.outputs.run == 'true'
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache cargo
+        if: steps.deploy.outputs.run == 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: umbruch-src/umbruch_wasm
+
+      # the CLI must be the version of the wasm-bindgen crate that umbruch_wasm pins
+      - name: Read the wasm-bindgen version
+        if: steps.deploy.outputs.run == 'true'
+        id: bindgen
+        run: echo "version=$(sed -n 's/^wasm-bindgen = "=\(.*\)"/\1/p' umbruch-src/umbruch_wasm/Cargo.toml)" >> "$GITHUB_OUTPUT"
+
+      - name: Install wasm-bindgen
+        if: steps.deploy.outputs.run == 'true'
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@${{ steps.bindgen.outputs.version }}
+
+      # png-output is what umbruch's own release builds; gpu-output adds GpuViewer for the ?gpu preview
+      - name: Build umbruch
+        if: steps.deploy.outputs.run == 'true'
+        env:
+          UMBRUCH_PKG: ${{ github.workspace }}/umbruch-src/umbruch_wasm/pkg
+          UMBRUCH_LABEL: ${{ steps.umbruch.outputs.version }}
+        run: |
+          umbruch-src/umbruch_wasm/build.sh --features png-output,gpu-output
+          scripts/fetch-umbruch.sh
+
       - name: Test
         if: steps.deploy.outputs.run == 'true'
         run: |
@@ -85,7 +142,7 @@ jobs:
         env:
           NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
           NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
-          UMBRUCH: ${{ steps.deploy.outputs.umbruch }}
+          UMBRUCH: ${{ steps.umbruch.outputs.version }}
         run: >
           npx --yes netlify-cli@27.14.0 deploy --prod
           --dir=public

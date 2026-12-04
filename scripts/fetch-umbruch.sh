@@ -17,7 +17,8 @@ if [[ -n "${UMBRUCH_PKG:-}" ]]; then
   rm -rf "$OUT"
   mkdir -p "$OUT"
   cp "$UMBRUCH_PKG"/umbruch_wasm.js "$UMBRUCH_PKG"/umbruch_wasm.d.ts "$UMBRUCH_PKG"/umbruch_wasm_bg.wasm "$OUT/"
-  echo "local build $UMBRUCH_PKG" > "$OUT/.version"
+  # the first word is what the deploy workflow reports as the umbruch version
+  echo "${UMBRUCH_LABEL:-local} build $UMBRUCH_PKG" > "$OUT/.version"
   echo "umbruch from $UMBRUCH_PKG installed in $OUT ($(du -h "$OUT/umbruch_wasm_bg.wasm" | cut -f1))"
   exit 0
 fi

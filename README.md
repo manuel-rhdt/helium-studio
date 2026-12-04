@@ -17,7 +17,9 @@ WebAssembly, so there is no server-side code and no document leaves the machine.
   - `render-worker.js` – a module worker that loads umbruch and turns `{ html }` into `{ pdf, log, ms }`
   - `umbruch/` – the WebAssembly package (`umbruch_wasm.js`, `umbruch_wasm_bg.wasm`); not in git,
     `scripts/fetch-umbruch.sh` puts it there
-- `scripts/fetch-umbruch.sh` – downloads the umbruch release that the site ships
+- `umbruch.ref` – the branch, tag or commit of umbruch that the deployed site is built from
+- `scripts/fetch-umbruch.sh` – puts the WebAssembly package into `public/umbruch/`: the newest umbruch release,
+  or a build of your own (`UMBRUCH_PKG`). The deploy workflow builds umbruch itself, see below
 
 The page turns the Markdown and the style settings into one HTML document and hands it to the worker. The
 **HTML** switch above the editor shows that generated document (read-only). Raw HTML inside the Markdown
@@ -40,8 +42,11 @@ release, run `UMBRUCH_VERSION=v0.5.4 scripts/fetch-umbruch.sh`. To try a build f
 ## Experimental: GPU preview (`?gpu`)
 
 Open the site with `?gpu` to paint the pages with Vello GPU through WebGL2 straight from umbruch's layout, with
-no PDF in between (`GpuViewer` in `umbruch_wasm`, built with `--features gpu-output`; the released package does
-not have it, so use `UMBRUCH_PKG` as above). The renderer needs a canvas, so umbruch runs on the main thread in
+no PDF in between (`GpuViewer` in `umbruch_wasm`, built with `--features gpu-output`). The deployed site has it,
+because the deploy workflow builds umbruch from the ref in `umbruch.ref` with that feature (`png-output,gpu-output`;
+a push, a manual run, or the daily run when that ref has moved, deploys). Umbruch's release packages do not have
+it, so with `scripts/fetch-umbruch.sh` alone `?gpu` reports that the build has no `GpuViewer`; build umbruch
+yourself and use `UMBRUCH_PKG` as above. The renderer needs a canvas, so umbruch runs on the main thread in
 this mode and typing stalls while a document is laid out. The PDF is made in the worker only when you click
 Download. The preview is then not the PDF, so differences between the two painters show up here.
 
