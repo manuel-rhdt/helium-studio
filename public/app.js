@@ -1468,11 +1468,20 @@
     };
     viewerElement.addEventListener("touchend", endPinch);
     viewerElement.addEventListener("touchcancel", endPinch);
-    // Safari also reports a pinch as gesture events, and zooms the page with them unless they are stopped
-    for (const type of ["gesturestart", "gesturechange", "gestureend"]) {
-      document.addEventListener(type, (event) => event.preventDefault());
-    }
   }
+
+  // Safari can still zoom the page by a pinch that no CSS or `<meta>` stops (it reports it as gesture
+  // events, and as a `scale` on touch moves): they are stopped here, in every mode.
+  for (const type of ["gesturestart", "gesturechange", "gestureend"]) {
+    document.addEventListener(type, (event) => event.preventDefault());
+  }
+  document.addEventListener(
+    "touchmove",
+    (event) => {
+      if (event.scale && event.scale !== 1 && event.cancelable) event.preventDefault();
+    },
+    { passive: false }
+  );
 
   // `?fps` shows how often the browser draws frames and delivers touch moves, to see what a device does
   if (new URLSearchParams(location.search).has("fps")) {
