@@ -555,6 +555,7 @@
       await new Promise((resolve) => setTimeout(resolve)); // let the status text paint before layout blocks
       const started = performance.now();
       gpuPages = viewer.load(html);
+      gpuDoc++;
       gpuMs = performance.now() - started;
       return { ok: true, pages: gpuPages, log: viewer.log, ms: gpuMs };
     } catch (err) {
@@ -590,7 +591,7 @@
       try {
         if (GPU) {
           const painted = drawGpuPages();
-          setStatus(`Layout ${(result.ms / 1000).toFixed(2)} s, GPU paint ${(painted / 1000).toFixed(2)} s`);
+          setStatus(`Layout ${(result.ms / 1000).toFixed(2)} s, GPU paint of the visible pages ${(painted / 1000).toFixed(2)} s`);
         } else {
           await renderPdf(lastPdf.slice());
           setStatus(`Compiled in ${(result.ms / 1000).toFixed(2)} s`);
@@ -722,36 +723,104 @@
     })().catch((err) => console.error("Could not draw a page", err));
   }
 
-  // The GPU viewer (see GPU above): every page is painted into the viewer's one WebGL canvas and copied
-  // into a 2D canvas of its own, because a page needs its own canvas to stay on screen and a browser
-  // allows only a few WebGL contexts. Returns the milliseconds spent painting.
+  // The GPU viewer (see GPU above). Every page gets a canvas of its final size at once, so the layout
+  // and the scroll position hold, but only the pages in view (and one screen around them) are painted;
+  // the others are painted as they are scrolled to, and the bitmaps of pages far away are released (a
+  // long document at 2x would otherwise hold gigabytes of canvases). A page is painted into the viewer's
+  // one WebGL canvas and copied into its own 2D canvas, because a browser allows only a few WebGL contexts.
+  let gpuSlots = []; // per page: { canvas, scale (device pixels per CSS pixel), key: what is painted, or null }
+  let gpuDoc = 0; // bumped for every document that is loaded
+  let gpuToken = 0;
+
+  // Lays out the page canvases and paints those in view. Returns the milliseconds that the pages in view
+  // took.
   function drawGpuPages() {
-    const { viewer, canvas: glCanvas } = gpu;
-    const started = performance.now();
+    const { viewer } = gpu;
     const container = $("pdf-viewer");
     const dpr = window.devicePixelRatio || 1;
+    const available = container.clientWidth - 32;
     const scrollRatio = container.scrollHeight > container.clientHeight ? container.scrollTop / container.scrollHeight : 0;
-    const canvases = [];
+    const reuse = gpuSlots.length === gpuPages;
+    const slots = [];
+    let resized = !reuse;
     for (let i = 0; i < gpuPages; i++) {
       const [width, height] = viewer.page_size(i); // CSS pixels
-      const available = container.clientWidth - 32;
       let scale = Number(state.zoom);
       if (state.zoom === "fit-width") scale = Math.max(0.25, available / width);
       else if (state.zoom === "fit-page") scale = Math.max(0.25, Math.min(available / width, (container.clientHeight - 32) / height));
-      const [w, h] = viewer.render_page(i, scale * dpr);
-      const canvas = document.createElement("canvas");
-      canvas.className = "pdf-page";
-      canvas.width = w;
-      canvas.height = h;
-      canvas.style.width = `${Math.floor(width * scale)}px`;
-      canvas.style.height = `${Math.floor(height * scale)}px`;
-      canvas.getContext("2d").drawImage(glCanvas, 0, 0); // before anything else touches the WebGL canvas
-      canvases.push(canvas);
+      const slot = reuse ? gpuSlots[i] : { canvas: document.createElement("canvas"), key: null };
+      slot.canvas.className = "pdf-page";
+      const w = `${Math.floor(width * scale)}px`;
+      const h = `${Math.floor(height * scale)}px`;
+      if (slot.canvas.style.width !== w || slot.canvas.style.height !== h) resized = true;
+      slot.canvas.style.width = w;
+      slot.canvas.style.height = h;
+      slot.scale = scale * dpr;
+      slots.push(slot);
     }
-    container.replaceChildren(...canvases);
-    container.scrollTop = scrollRatio * container.scrollHeight;
-    return performance.now() - started;
+    gpuSlots = slots;
+    if (!reuse || container.children.length !== slots.length) container.replaceChildren(...slots.map((slot) => slot.canvas));
+    if (resized) container.scrollTop = scrollRatio * container.scrollHeight;
+    return paintGpuVisible();
   }
+
+  function paintGpuVisible() {
+    if (!gpu || !gpuSlots.length) return 0;
+    const token = ++gpuToken;
+    const { viewer, canvas: glCanvas } = gpu;
+    const view = $("pdf-viewer").getBoundingClientRect();
+    const margin = view.height; // one screen above and below is painted ahead of the scrolling
+    const distance = gpuSlots.map(({ canvas }) => {
+      const r = canvas.getBoundingClientRect();
+      return r.bottom < view.top ? view.top - r.bottom : r.top > view.bottom ? r.top - view.bottom : 0;
+    });
+    const wanted = (slot) => `${gpuDoc}:${slot.scale}`;
+
+    gpuSlots.forEach((slot, i) => {
+      if (distance[i] > 3 * margin && slot.key !== null) {
+        slot.canvas.width = 1; // frees the bitmap; the page is blank until it is near again
+        slot.canvas.height = 1;
+        slot.key = null;
+      }
+    });
+
+    const paint = (i) => {
+      const slot = gpuSlots[i];
+      const [w, h] = viewer.render_page(i, slot.scale);
+      slot.canvas.width = w;
+      slot.canvas.height = h;
+      slot.canvas.getContext("2d").drawImage(glCanvas, 0, 0); // before anything else touches the WebGL canvas
+      slot.key = wanted(slot);
+    };
+    const todo = gpuSlots
+      .map((_, i) => i)
+      .filter((i) => distance[i] <= margin && gpuSlots[i].key !== wanted(gpuSlots[i]))
+      .sort((a, b) => distance[a] - distance[b] || a - b);
+
+    const started = performance.now();
+    const visible = todo.filter((i) => distance[i] === 0);
+    for (const i of visible) paint(i);
+    const took = performance.now() - started;
+
+    // the pages around the view, one per frame so that scrolling and typing stay responsive
+    const rest = todo.filter((i) => distance[i] !== 0);
+    const next = () => {
+      if (token !== gpuToken || !rest.length) return;
+      paint(rest.shift());
+      requestAnimationFrame(next);
+    };
+    requestAnimationFrame(next);
+    return took;
+  }
+
+  let gpuScrollFrame = 0;
+  $("pdf-viewer").addEventListener("scroll", () => {
+    if (!GPU || gpuScrollFrame) return;
+    gpuScrollFrame = requestAnimationFrame(() => {
+      gpuScrollFrame = 0;
+      paintGpuVisible();
+    });
+  });
 
   // ---------- logs ----------
 
