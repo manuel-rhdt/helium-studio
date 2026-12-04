@@ -151,6 +151,8 @@ svg {
 }
 .toolbar .icon-btn:hover, .toolbar-btn:hover { background: var(--toolbar-hover); }
 .icon-btn:disabled { opacity: 0.4; cursor: default; }
+.icon-btn[aria-pressed="true"] { background: var(--panel-border); }
+.icon-btn[hidden] { display: none; }
 
 .toolbar-btn {
   border: none;

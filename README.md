@@ -47,8 +47,15 @@ because the deploy workflow builds umbruch from the ref in `umbruch.ref` with th
 a push, a manual run, or the daily run when that ref has moved, deploys). Umbruch's release packages do not have
 it, so with `scripts/fetch-umbruch.sh` alone `?gpu` reports that the build has no `GpuViewer`; build umbruch
 yourself and use `UMBRUCH_PKG` as above. The renderer needs a canvas, so umbruch runs on the main thread in
-this mode and typing stalls while a document is laid out. The PDF is made in the worker only when you click
-Download. The preview is then not the PDF, so differences between the two painters show up here.
+this mode and typing stalls while a document is laid out. The PDF is written only when you click Download, from
+the layout on screen. The preview is then not the PDF, so differences between the two painters show up here.
+
+The preview scrolls with the editor: every block of the Markdown carries `data-src-line` and `data-src-end` (the
+lines it came from), `GpuViewer.query` says where the layout put each one, and the line at the top of the editor
+is found in the preview by interpolating between the blocks around it. Scrolling the preview yourself stops it
+following until the editor scrolls again. The link button in the preview toolbar turns the sync off and on (it is
+remembered). The attributes are only added in this mode (they are `data-` attributes,
+so they make no PDF destinations the way ids would).
 
 ## Scripts without a built-in font
 

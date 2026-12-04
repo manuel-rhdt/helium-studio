@@ -34,6 +34,7 @@
     showSidebar: saved.showSidebar ?? true,
     sideTab: saved.sideTab === "outline" ? "outline" : "style",
     zoom: saved.zoom || "fit-width",
+    scrollSync: saved.scrollSync ?? true, // the preview follows the editor (`?gpu` only)
   };
   let saveTimer;
   function persist() {
@@ -46,6 +47,9 @@
       }
     }, 300);
   }
+
+  // Experimental: `?gpu` paints the preview with Vello GPU instead of pdf.js (see below).
+  const GPU = new URLSearchParams(location.search).has("gpu");
 
   // ---------- editor ----------
 
@@ -82,7 +86,7 @@
   // also returns the problems of the Markdown (front matter that is not valid YAML) for the log
   let markdownErrors = [];
   function buildHtml() {
-    const { html, meta, errors } = HeliumMarkdown.renderDocument(markdownDoc.getValue());
+    const { html, meta, errors } = HeliumMarkdown.renderDocument(markdownDoc.getValue(), { sourceLines: GPU });
     markdownErrors = errors;
     const lang = typeof meta.lang === "string" && /^[A-Za-z]{2,3}(-[A-Za-z0-9]+)*$/.test(meta.lang) ? meta.lang : "en";
     return HeliumStyles.buildDocument(html, state.template, state.styleValues, documentTitle(meta), lang);
@@ -531,14 +535,14 @@
 
   // Experimental: `?gpu` paints the pages with Vello GPU through WebGL2, straight from umbruch's layout,
   // instead of making a PDF and drawing that with pdf.js. The renderer needs a canvas, so umbruch runs on
-  // the main thread in this mode (typing stalls while a document is laid out); the PDF is only made, in
-  // the worker, when it is downloaded.
-  const GPU = new URLSearchParams(location.search).has("gpu");
+  // the main thread in this mode (typing stalls while a document is laid out); the PDF is only made, from
+  // that same layout, when it is downloaded.
   let gpu = null; // { viewer, canvas, mod }
-  let lastHtml = null;
   let gpuPages = 0;
   let gpuSizes = []; // [width, height] of every page of the loaded document, in CSS pixels at 100%
   let gpuMs = 0;
+  let syncPoints = []; // [{ line, page, y }] by line, and by position in the document (y in CSS pixels on the page)
+  let syncFollows = true; // false once the preview has been scrolled by hand, until the editor scrolls again
 
   async function startGpu() {
     if (gpu) return gpu;
@@ -561,6 +565,7 @@
       gpuPages = viewer.load(html);
       gpuSizes = Array.from({ length: gpuPages }, (_, i) => viewer.page_size(i)); // once here, not on every zoom step
       gpuDoc++;
+      syncPoints = syncPointsOf(viewer);
       gpuMs = performance.now() - started;
       return { ok: true, pages: gpuPages, log: viewer.log, ms: gpuMs };
     } catch (err) {
@@ -597,11 +602,11 @@
 
     if (result.ok) {
       lastPdf = GPU ? null : result.pdf;
-      lastHtml = fonts.html;
       $("download").disabled = false;
       try {
         if (GPU) {
           const painted = drawGpuPages();
+          if (syncFollows) syncPreview();
           setStatus(`Layout ${(result.ms / 1000).toFixed(2)} s, GPU paint of the visible pages ${(painted / 1000).toFixed(2)} s`);
         } else {
           await renderPdf(lastPdf.slice());
@@ -959,6 +964,120 @@
     });
   });
 
+  // ---------- scroll sync (GPU mode) ----------
+
+  // The editor drives the preview: the line at the top of the editor is put at the top of the preview.
+  // Every block of the Markdown carries the lines it came from (`data-src-line`, `data-src-end`) and the
+  // layout says where each one was put, on which pages, so a line is found in the preview by
+  // interpolating between the blocks that surround it.
+
+  function syncPointsOf(viewer) {
+    let found;
+    try {
+      found = viewer.query("[data-src-line]", ["data-src-line", "data-src-end"], false);
+    } catch (err) {
+      console.warn("scroll sync is off:", err);
+      return [];
+    }
+    const all = [];
+    for (const element of found) {
+      const first = element.fragments[0];
+      const last = element.fragments.at(-1);
+      if (!first) continue;
+      all.push({ line: Number(element.attributes["data-src-line"]), page: first.page, y: first.y });
+      all.push({ line: Number(element.attributes["data-src-end"]), page: last.page, y: last.y + last.height });
+    }
+    all.sort((a, b) => a.line - b.line || a.page - b.page || a.y - b.y);
+    // a point that is above the one before it (something that was put out of order) would turn the
+    // interpolation back on itself
+    const points = [];
+    for (const point of all) {
+      const before = points.at(-1);
+      if (before && (point.page < before.page || (point.page === before.page && point.y < before.y))) continue;
+      points.push(point);
+    }
+    return points;
+  }
+
+  // where a point is in the scrolled content of the preview, in pixels
+  function previewY(point) {
+    const slot = gpuSlots[point.page];
+    if (!slot) return null;
+    const container = $("pdf-viewer");
+    return slot.box.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop + point.y * slot.scale;
+  }
+
+  // the place in the preview (a scroll position) of a line of the source, which may be fractional
+  function previewYOfLine(line) {
+    const points = syncPoints;
+    if (!points.length) return null;
+    let lo = 0;
+    let hi = points.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (points[mid].line <= line) lo = mid + 1;
+      else hi = mid;
+    }
+    if (lo === 0) {
+      // above the first block (front matter): from the top of the preview to it
+      const y = previewY(points[0]);
+      return y === null ? null : y * Math.max(0, line / (points[0].line || 1));
+    }
+    const a = points[lo - 1];
+    const b = points[lo];
+    const ya = previewY(a);
+    if (ya === null || !b || b.line === a.line) return ya;
+    const yb = previewY(b);
+    return yb === null ? ya : ya + ((line - a.line) / (b.line - a.line)) * (yb - ya);
+  }
+
+  // the line at the top of the editor, with the part of it that has scrolled out as a fraction
+  function editorTopLine(info) {
+    const line = editor.lineAtHeight(info.top, "local");
+    const top = editor.heightAtLine(line, "local");
+    const bottom = editor.heightAtLine(line + 1, "local");
+    return line + (bottom > top ? Math.min(1, Math.max(0, (info.top - top) / (bottom - top))) : 0);
+  }
+
+  function syncPreview() {
+    if (!GPU || !state.scrollSync || !gpu || gpuZooming || sourceView !== "markdown" || !gpuSlots.length) return;
+    const container = $("pdf-viewer");
+    const info = editor.getScrollInfo();
+    const max = Math.max(0, container.scrollHeight - container.clientHeight);
+    let target;
+    if (info.top <= 0) target = 0;
+    else if (info.top + info.clientHeight >= info.height - 2) target = max; // both ends meet
+    else target = previewYOfLine(editorTopLine(info));
+    if (target === null || target === undefined) return;
+    container.scrollTop = Math.min(max, Math.max(0, target));
+  }
+
+  let syncFrame = 0;
+  editor.on("scroll", () => {
+    if (!GPU || !state.scrollSync || syncFrame) return;
+    syncFollows = true;
+    syncFrame = requestAnimationFrame(() => {
+      syncFrame = 0;
+      syncPreview();
+    });
+  });
+  const syncButton = $("sync-btn");
+  syncButton.hidden = !GPU;
+  syncButton.setAttribute("aria-pressed", String(state.scrollSync));
+  syncButton.onclick = () => {
+    state.scrollSync = !state.scrollSync;
+    syncButton.setAttribute("aria-pressed", String(state.scrollSync));
+    persist();
+    if (state.scrollSync) {
+      syncFollows = true;
+      syncPreview();
+    }
+  };
+  // the preview is the reader's when they scroll it themselves
+  for (const type of ["wheel", "pointerdown", "touchstart", "keydown"]) {
+    $("pdf-viewer").addEventListener(type, () => (syncFollows = false), { passive: true });
+  }
+
   // ---------- logs ----------
 
   function parseLog(log) {
@@ -1035,11 +1154,15 @@
   syncAutoMenu();
 
   $("download").onclick = async () => {
-    if (GPU && !lastPdf && lastHtml) {
+    if (GPU && !lastPdf && gpu) {
+      // written from the layout that is on screen: no second module, no second layout
       setStatus("Making the PDF…");
-      const result = await renderInWorker(lastHtml);
-      if (result.ok) lastPdf = result.pdf;
-      setStatus(result.ok ? "" : result.error);
+      try {
+        lastPdf = gpu.viewer.pdf();
+        setStatus("");
+      } catch (err) {
+        setStatus(String(err?.message ?? err));
+      }
     }
     if (!lastPdf) return;
     const url = URL.createObjectURL(new Blob([lastPdf], { type: "application/pdf" }));
