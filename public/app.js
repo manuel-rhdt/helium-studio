@@ -531,11 +531,10 @@
 
   // Experimental: `?gpu` paints the pages with Vello GPU through WebGL2, straight from umbruch's layout,
   // instead of making a PDF and drawing that with pdf.js. The renderer needs a canvas, so umbruch runs on
-  // the main thread in this mode (typing stalls while a document is laid out); the PDF is only made, in
-  // the worker, when it is downloaded.
+  // the main thread in this mode (typing stalls while a document is laid out); the PDF is only made, from
+  // that same layout, when it is downloaded.
   const GPU = new URLSearchParams(location.search).has("gpu");
   let gpu = null; // { viewer, canvas, mod }
-  let lastHtml = null;
   let gpuPages = 0;
   let gpuSizes = []; // [width, height] of every page of the loaded document, in CSS pixels at 100%
   let gpuMs = 0;
@@ -597,7 +596,6 @@
 
     if (result.ok) {
       lastPdf = GPU ? null : result.pdf;
-      lastHtml = fonts.html;
       $("download").disabled = false;
       try {
         if (GPU) {
@@ -1035,11 +1033,15 @@
   syncAutoMenu();
 
   $("download").onclick = async () => {
-    if (GPU && !lastPdf && lastHtml) {
+    if (GPU && !lastPdf && gpu) {
+      // written from the layout that is on screen: no second module, no second layout
       setStatus("Making the PDF…");
-      const result = await renderInWorker(lastHtml);
-      if (result.ok) lastPdf = result.pdf;
-      setStatus(result.ok ? "" : result.error);
+      try {
+        lastPdf = gpu.viewer.pdf();
+        setStatus("");
+      } catch (err) {
+        setStatus(String(err?.message ?? err));
+      }
     }
     if (!lastPdf) return;
     const url = URL.createObjectURL(new Blob([lastPdf], { type: "application/pdf" }));
