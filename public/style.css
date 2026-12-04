@@ -53,10 +53,14 @@
 html, body {
   height: 100%;
   margin: 0;
-  /* the page itself is never zoomed by a pinch (the preview zooms by its own pinch) or by a double tap */
-  touch-action: pan-x pan-y;
   overscroll-behavior: none;
 }
+/* The page is never zoomed, by a pinch or a double tap (the preview zooms by its own pinch). This is
+   set on every element: the value of an element is only combined with those of its ancestors up to the
+   nearest one that scrolls, so a scrolling pane (the editor, the sidebar) would not get it from <html>. */
+* { touch-action: pan-x pan-y; }
+input[type="range"] { touch-action: pan-y; } /* the sliders need the horizontal movement */
+.splitter { touch-action: none; }
 @supports (height: 100dvh) {
   /* the visible height of a phone's browser, which the address bar and the keyboard change */
   body { height: 100dvh; }

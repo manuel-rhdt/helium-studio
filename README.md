@@ -61,7 +61,10 @@ so they make no PDF destinations the way ids would).
 
 Below 760 px one pane is shown at a time (the Split layout shows the editor), and the Style/Outline sidebar is a
 drawer that the menu button slides in. The preview toolbar drops the labels and the zoom buttons. With `?gpu`, a
-pinch with two fingers zooms the preview (the point between the fingers stays under them), and switching between
+pinch with two fingers zooms the preview: while the fingers are down the browser pans natively and the page only
+scales the pages around the point between the fingers (drawn by the compositor; the pages are laid out and painted
+sharp once when the fingers lift). Safari limits what a page's own code can do to 60 updates a second and the
+compositor is not limited, which is why the panning is left to it. Switching between
 the Editor and PDF panes opens the new one at the place the other was at. A browser may take the WebGL context
 from a page in the background; the viewer then makes a new one and loads the document into it on the next paint.
 On touch screens the buttons are larger and inputs use 16 px text, which keeps iOS from zooming into them.

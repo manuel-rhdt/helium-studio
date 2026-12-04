@@ -1387,35 +1387,24 @@
       },
       { passive: false }
     );
-    // A pinch with two fingers. While it lasts nothing is laid out: the box that holds the pages is moved
-    // and scaled by the browser's compositor so that the point that was between the fingers stays between
-    // them, which zooms and pans in one movement. When the fingers lift, the pages are laid out at the
-    // new zoom once, the same point is put where the fingers ended, and the tiles are painted sharp.
-    // The browser must not scroll as well, or the two movements fight: the viewer cannot scroll while
-    // the fingers are down (which also holds when the second finger came down in the middle of a scroll,
-    // where the browser would not let a touch handler stop it).
+    // A pinch with two fingers. The browser pans natively (the compositor does that, at the full rate of
+    // the display, whatever the page's own code can keep up with: Safari limits that to 60 a second), and
+    // the page only scales. While it lasts nothing is laid out: the box that holds the pages is scaled
+    // around the point that was between the fingers at the start (which the native pan carries along with
+    // the fingers), by the compositor. When the fingers lift, the pages are laid out at the new zoom once,
+    // that point of the document is put where the fingers ended, and the tiles are painted sharp.
     const viewerElement = $("pdf-viewer");
-    viewerElement.style.touchAction = "pan-x pan-y";
+    viewerElement.style.touchAction = "pan-x pan-y"; // the browser's own pinch zooms the page: not that
     const middle = (touches) => ({
       x: (touches[0].clientX + touches[1].clientX) / 2,
       y: (touches[0].clientY + touches[1].clientY) / 2,
       spread: Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY) || 1,
     });
     let pinch = null;
-    // Written straight from the touch event, not from an animation frame: the browser takes the latest
-    // value for each frame it draws, and this does not depend on how often animation frames run.
-    const showPinch = () => {
-      if (!pinch) return;
-      const { factor, origin } = pinch;
-      const x = pinch.x - origin.x - factor * (pinch.startX - origin.x);
-      const y = pinch.y - origin.y - factor * (pinch.startY - origin.y);
-      gpuContent.style.transform = `translate(${x}px, ${y}px) scale(${factor})`;
-    };
     viewerElement.addEventListener(
       "touchstart",
       (event) => {
         if (event.touches.length !== 2 || pinch || !gpuSlots.length || !gpuContent) return;
-        if (event.cancelable) event.preventDefault();
         cancelAnimationFrame(zoomAnimation);
         clearTimeout(gpuZoomTimer);
         const now = middle(event.touches);
@@ -1428,51 +1417,68 @@
           spread: now.spread,
           factor: 1,
           zoom: effectiveZoom(),
-          origin: { x: box.left, y: box.top }, // where the pages are, with no transform on them
           anchor: gpuAnchor(now.x, now.y),
+          panned: false, // the browser scrolled while the fingers were down
         };
         gpuZooming = true;
-        viewerElement.style.overflow = "hidden";
+        gpuContent.style.transformOrigin = `${now.x - box.left}px ${now.y - box.top}px`;
         gpuContent.style.willChange = "transform";
       },
-      { passive: false }
+      { passive: true }
     );
     viewerElement.addEventListener(
       "touchmove",
       (event) => {
         if (!pinch || event.touches.length < 2) return;
-        if (event.cancelable) event.preventDefault();
         const now = middle(event.touches);
         pinch.x = now.x;
         pinch.y = now.y;
         pinch.factor = Math.min(ZOOM_MAX / pinch.zoom, Math.max(ZOOM_MIN / pinch.zoom, now.spread / pinch.spread));
-        showPinch();
+        // If the browser does not pan with two fingers (no scroll came although the fingers' middle moved),
+        // the page moves the pages with them.
+        const moved = Math.hypot(now.x - pinch.startX, now.y - pinch.startY);
+        const [dx, dy] = !pinch.panned && moved > 16 ? [now.x - pinch.startX, now.y - pinch.startY] : [0, 0];
+        // written straight from the event, not from an animation frame: the browser takes the latest
+        // value for each frame that it draws
+        gpuContent.style.transform = `translate(${dx}px, ${dy}px) scale(${pinch.factor})`;
       },
-      { passive: false }
+      { passive: true }
     );
     const endPinch = (event) => {
       if (!pinch || event.touches.length >= 2) return;
       const done = pinch;
       pinch = null;
       gpuContent.style.transform = "";
+      gpuContent.style.transformOrigin = "";
       gpuContent.style.willChange = "";
       state.zoom = String(clampZoom(done.zoom * done.factor));
       syncZoomSelect();
       persist();
       layoutGpuPages();
       if (done.anchor) restoreGpuAnchor({ ...done.anchor, clientX: done.x, clientY: done.y });
-      viewerElement.style.overflow = "";
       gpuZooming = false;
       gpuGesture = null;
       requestAnimationFrame(() => paintGpuVisible());
     };
     viewerElement.addEventListener("touchend", endPinch);
     viewerElement.addEventListener("touchcancel", endPinch);
-    // Safari also reports a pinch as gesture events, and zooms the page with them unless they are stopped
-    for (const type of ["gesturestart", "gesturechange", "gestureend"]) {
-      document.addEventListener(type, (event) => event.preventDefault());
-    }
+    viewerElement.addEventListener("scroll", () => {
+      if (pinch) pinch.panned = true;
+    });
   }
+
+  // Safari can still zoom the page by a pinch that no CSS or `<meta>` stops (it reports it as gesture
+  // events, and as a `scale` on touch moves): they are stopped here, in every mode.
+  for (const type of ["gesturestart", "gesturechange", "gestureend"]) {
+    document.addEventListener(type, (event) => event.preventDefault());
+  }
+  document.addEventListener(
+    "touchmove",
+    (event) => {
+      if (event.scale && event.scale !== 1 && event.cancelable) event.preventDefault();
+    },
+    { passive: false }
+  );
 
   // `?fps` shows how often the browser draws frames and delivers touch moves, to see what a device does
   if (new URLSearchParams(location.search).has("fps")) {
