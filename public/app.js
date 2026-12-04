@@ -472,6 +472,9 @@
   // ---------- compile ----------
 
   let compiling = false;
+  const BUSY_DELAY_MS = 400;
+  let busyTimer = 0;
+  let busyShown = false;
   let pendingCompile = false;
   let lastPdf = null;
 
@@ -534,6 +537,7 @@
   let gpu = null; // { viewer, canvas, mod }
   let lastHtml = null;
   let gpuPages = 0;
+  let gpuSizes = []; // [width, height] of every page of the loaded document, in CSS pixels at 100%
   let gpuMs = 0;
 
   async function startGpu() {
@@ -555,6 +559,7 @@
       await new Promise((resolve) => setTimeout(resolve)); // let the status text paint before layout blocks
       const started = performance.now();
       gpuPages = viewer.load(html);
+      gpuSizes = Array.from({ length: gpuPages }, (_, i) => viewer.page_size(i)); // once here, not on every zoom step
       gpuDoc++;
       gpuMs = performance.now() - started;
       return { ok: true, pages: gpuPages, log: viewer.log, ms: gpuMs };
@@ -570,12 +575,18 @@
       return;
     }
     compiling = true;
-    document.querySelector(".recompile-group").classList.add("compiling");
-    $("recompile-label").textContent = "Compiling…";
-    setStatus("");
+    // The button only shows that it is working once a compile has taken a while (a run of back-to-back
+    // compiles counts as one): compiles are usually so quick that showing it each time just flickers.
+    // The status text stays until the result replaces it, for the same reason.
+    if (!busyTimer && !busyShown) {
+      busyTimer = setTimeout(() => {
+        busyTimer = 0;
+        busyShown = true;
+        document.querySelector(".recompile-group").classList.add("compiling");
+      }, BUSY_DELAY_MS);
+    }
 
     // Google Fonts that the style names are fetched (once, then cached) and embedded for the renderer
-    setStatus("");
     const fonts = await HeliumFonts.embed(buildHtml());
     const result = GPU ? await renderOnGpu(fonts.html) : await renderInWorker(fonts.html);
     if (markdownErrors.length || fonts.warnings.length) {
@@ -608,11 +619,14 @@
     }
 
     compiling = false;
-    document.querySelector(".recompile-group").classList.remove("compiling");
-    $("recompile-label").textContent = "Recompile";
     if (pendingCompile) {
       pendingCompile = false;
       compile();
+    } else {
+      clearTimeout(busyTimer);
+      busyTimer = 0;
+      busyShown = false;
+      document.querySelector(".recompile-group").classList.remove("compiling");
     }
   }
 
@@ -736,6 +750,7 @@
   const ZOOM_MIN = 0.1;
   const ZOOM_MAX = 32;
   const MAX_TILE = 4096; // device pixels on a side: stays below the drawing buffer limit of most GPUs
+  let gpuTiled = new Set(); // the slots that have a tile, so that the others need not be looked at
   let gpuSlots = []; // per page: { box, canvas, width, height (CSS pixels at 100%), scale, tile }
   let gpuDoc = 0; // bumped for every document that is loaded
   let gpuToken = 0;
@@ -745,12 +760,13 @@
 
   const clampZoom = (zoom) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom));
 
-  function gpuScale(width, height) {
-    const container = $("pdf-viewer");
-    const available = container.clientWidth - 32;
-    if (state.zoom === "fit-width") return clampZoom(Math.max(0.25, available / width));
+  // `available` is the room for a page: the viewer's size minus its padding. It is read once for all
+  // the pages, because reading it for each page right after resizing the one before forces the browser
+  // to lay out the document again every time.
+  function gpuScale(width, height, available) {
+    if (state.zoom === "fit-width") return clampZoom(Math.max(0.25, available.width / width));
     if (state.zoom === "fit-page") {
-      return clampZoom(Math.max(0.25, Math.min(available / width, (container.clientHeight - 32) / height)));
+      return clampZoom(Math.max(0.25, Math.min(available.width / width, available.height / height)));
     }
     return clampZoom(Number(state.zoom));
   }
@@ -758,15 +774,30 @@
   // A point in the viewer as a page and a position in it, to put the same point back under the same
   // spot of the screen after the pages have been resized.
   function gpuAnchor(clientX, clientY) {
+    if (!gpuSlots.length) return null;
+    // the pages are in order, so the nearest one is found by bisection, not by looking at every page
+    const next = gpuPageAt(clientY);
     let best = null;
-    gpuSlots.forEach((slot, index) => {
-      const r = slot.box.getBoundingClientRect();
+    for (const index of [next - 1, next]) {
+      if (index < 0 || index >= gpuSlots.length) continue;
+      const r = gpuSlots[index].box.getBoundingClientRect();
       const gap = clientY < r.top ? r.top - clientY : clientY > r.bottom ? clientY - r.bottom : 0;
       if (!best || gap < best.gap) best = { index, gap, r };
-    });
-    if (!best) return null;
+    }
     const { r } = best;
     return { index: best.index, fx: (clientX - r.left) / (r.width || 1), fy: (clientY - r.top) / (r.height || 1), clientX, clientY };
+  }
+
+  // The first page that ends below `y` (in client coordinates), or the last page.
+  function gpuPageAt(y) {
+    let lo = 0;
+    let hi = gpuSlots.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (gpuSlots[mid].box.getBoundingClientRect().bottom < y) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
   }
 
   function restoreGpuAnchor(anchor) {
@@ -779,12 +810,12 @@
 
   // The page boxes, at the scale of the zoom setting; the tiles they hold are stretched to match.
   function layoutGpuPages() {
-    const { viewer } = gpu;
     const container = $("pdf-viewer");
+    const available = { width: container.clientWidth - 32, height: container.clientHeight - 32 };
     const reuse = gpuSlots.length === gpuPages;
     const slots = [];
     for (let i = 0; i < gpuPages; i++) {
-      const [width, height] = viewer.page_size(i); // CSS pixels
+      const [width, height] = gpuSizes[i]; // CSS pixels
       let slot = reuse ? gpuSlots[i] : null;
       if (!slot) {
         const box = document.createElement("div");
@@ -794,13 +825,18 @@
         box.append(canvas);
         slot = { box, canvas, tile: null };
       }
-      Object.assign(slot, { width, height, scale: gpuScale(width, height) });
-      slot.box.style.width = `${width * slot.scale}px`;
-      slot.box.style.height = `${height * slot.scale}px`;
+      Object.assign(slot, { width, height, scale: gpuScale(width, height, available) });
+      const w = `${width * slot.scale}px`;
+      const h = `${height * slot.scale}px`;
+      if (slot.cssWidth !== w || slot.cssHeight !== h) {
+        slot.box.style.width = slot.cssWidth = w;
+        slot.box.style.height = slot.cssHeight = h;
+      }
       placeTile(slot);
       slots.push(slot);
     }
     gpuSlots = slots;
+    if (!reuse) gpuTiled = new Set();
     if (!reuse || container.children.length !== slots.length) container.replaceChildren(...slots.map((slot) => slot.box));
   }
 
@@ -815,6 +851,7 @@
   }
 
   function dropTile(slot) {
+    gpuTiled.delete(slot);
     slot.tile = null;
     slot.canvas.width = 1; // frees the bitmap
     slot.canvas.height = 1;
@@ -848,27 +885,30 @@
     const [gx, gy] = [view.width / 2, view.height / 2]; // painted ahead of the scrolling
     const key = (slot) => `${gpuDoc}:${slot.scale}:${dpr}`;
 
-    // for every page: what is in view, what to have painted, and how far it is from the view
-    const info = gpuSlots.map((slot) => {
-      const r = slot.box.getBoundingClientRect();
+    // for the pages near the view: what is in view, what to have painted, and how far they are from it
+    const info = new Map();
+    for (let i = gpuPageAt(view.top - gy); i < gpuSlots.length; i++) {
+      const r = gpuSlots[i].box.getBoundingClientRect();
+      if (r.top > view.bottom + gy) break;
       const part = (margin) => {
         const [x0, x1] = overlap(0, r.width, view.left - margin[0] - r.left, view.right + margin[0] - r.left);
         const [y0, y1] = overlap(0, r.height, view.top - margin[1] - r.top, view.bottom + margin[1] - r.top);
         return x1 > x0 && y1 > y0 ? { x0, x1, y0, y1 } : null; // in the coordinates of the page's box
       };
       const distance = Math.max(0, r.top - view.bottom, view.top - r.bottom);
-      return { visible: part([0, 0]), slack: part([gx / 2, gy / 2]), ahead: part([gx, gy]), distance };
-    });
+      info.set(i, { visible: part([0, 0]), slack: part([gx / 2, gy / 2]), ahead: part([gx, gy]), distance });
+    }
 
-    gpuSlots.forEach((slot, i) => {
-      if (info[i].distance > 3 * view.height && slot.tile) dropTile(slot);
-    });
+    for (const slot of [...gpuTiled]) {
+      const r = slot.box.getBoundingClientRect();
+      if (Math.max(0, r.top - view.bottom, view.top - r.bottom) > 3 * view.height) dropTile(slot);
+    }
 
     const covers = (tile, want) =>
       tile.x <= want.x0 + 0.5 && tile.y <= want.y0 + 0.5 && tile.x + tile.w >= want.x1 - 0.5 && tile.y + tile.h >= want.y1 - 0.5;
     const paint = (i) => {
       const slot = gpuSlots[i];
-      const { visible, ahead } = info[i];
+      const { visible, ahead } = info.get(i);
       const max = MAX_TILE / dpr;
       const [x0, x1] = fitSpan(ahead.x0, ahead.x1, visible?.x0 ?? ahead.x0, visible?.x1 ?? ahead.x1, max);
       const [y0, y1] = fitSpan(ahead.y0, ahead.y1, visible?.y0 ?? ahead.y0, visible?.y1 ?? ahead.y1, max);
@@ -881,26 +921,26 @@
       slot.canvas.height = h;
       slot.canvas.getContext("2d").drawImage(glCanvas, 0, 0); // before anything else touches the WebGL canvas
       slot.tile = { key: key(slot), scale: slot.scale, x, y, w: w / dpr, h: h / dpr };
+      gpuTiled.add(slot);
       placeTile(slot);
     };
     // a page needs painting if it has no sharp tile or the view has come near the edge of its tile
     const stale = (i) => {
       const { tile } = gpuSlots[i];
-      const { visible, slack } = info[i];
+      const { visible, slack } = info.get(i);
       return !tile || tile.key !== key(gpuSlots[i]) || (slack && !covers(tile, slack)) || (visible && !covers(tile, visible));
     };
-    const todo = info
-      .map((_, i) => i)
-      .filter((i) => info[i].ahead && stale(i))
-      .sort((a, b) => info[a].distance - info[b].distance || a - b);
+    const todo = [...info.keys()]
+      .filter((i) => info.get(i).ahead && stale(i))
+      .sort((a, b) => info.get(a).distance - info.get(b).distance || a - b);
 
     const started = performance.now();
-    const inView = todo.filter((i) => info[i].visible);
+    const inView = todo.filter((i) => info.get(i).visible);
     for (const i of inView) paint(i);
     const took = performance.now() - started;
 
     // the pages around the view, one per frame so that scrolling and typing stay responsive
-    const rest = todo.filter((i) => !info[i].visible);
+    const rest = todo.filter((i) => !info.get(i).visible);
     const next = () => {
       if (token !== gpuToken || gpuZooming || !rest.length) return;
       paint(rest.shift());
