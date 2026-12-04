@@ -65,6 +65,9 @@ pinch with two fingers zooms the preview (the point between the fingers stays un
 the Editor and PDF panes opens the new one at the place the other was at. A browser may take the WebGL context
 from a page in the background; the viewer then makes a new one and loads the document into it on the next paint.
 On touch screens the buttons are larger and inputs use 16 px text, which keeps iOS from zooming into them.
+Touch screens also get a plain `<textarea>` as the editor (`plain-editor.js`, without highlighting) instead of
+CodeMirror, whose own selection and rendering do not work with the touch handles, "Select all" and the keyboard.
+The page itself is never pinch-zoomed. `?fps` shows the frame rate and the touch-move rate of the device.
 
 ## Scripts without a built-in font
 
