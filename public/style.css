@@ -486,7 +486,7 @@ svg {
   inset: 0;
   overflow: auto;
   background: var(--pdf-bg);
-  padding: 16px 0;
+  padding: 16px;
 }
 .pdf-page {
   display: block;
@@ -494,6 +494,9 @@ svg {
   background: #fff;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
 }
+/* the GPU viewer: a box per page, holding a tile canvas that covers the part of the page in view */
+.gpu-page { position: relative; overflow: hidden; }
+.pdf-tile { position: absolute; display: block; }
 /* dimmed only if the recompile has not arrived after a moment, so fast recompiles don't flicker */
 .pdf-viewer.stale .pdf-page { opacity: 0.55; transition: opacity 0.2s 0.5s; }
 
