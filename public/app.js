@@ -472,6 +472,9 @@
   // ---------- compile ----------
 
   let compiling = false;
+  const BUSY_DELAY_MS = 400;
+  let busyTimer = 0;
+  let busyShown = false;
   let pendingCompile = false;
   let lastPdf = null;
 
@@ -570,12 +573,18 @@
       return;
     }
     compiling = true;
-    document.querySelector(".recompile-group").classList.add("compiling");
-    $("recompile-label").textContent = "Compiling…";
-    setStatus("");
+    // The button only shows that it is working once a compile has taken a while (a run of back-to-back
+    // compiles counts as one): compiles are usually so quick that showing it each time just flickers.
+    // The status text stays until the result replaces it, for the same reason.
+    if (!busyTimer && !busyShown) {
+      busyTimer = setTimeout(() => {
+        busyTimer = 0;
+        busyShown = true;
+        document.querySelector(".recompile-group").classList.add("compiling");
+      }, BUSY_DELAY_MS);
+    }
 
     // Google Fonts that the style names are fetched (once, then cached) and embedded for the renderer
-    setStatus("");
     const fonts = await HeliumFonts.embed(buildHtml());
     const result = GPU ? await renderOnGpu(fonts.html) : await renderInWorker(fonts.html);
     if (markdownErrors.length || fonts.warnings.length) {
@@ -608,11 +617,14 @@
     }
 
     compiling = false;
-    document.querySelector(".recompile-group").classList.remove("compiling");
-    $("recompile-label").textContent = "Recompile";
     if (pendingCompile) {
       pendingCompile = false;
       compile();
+    } else {
+      clearTimeout(busyTimer);
+      busyTimer = 0;
+      busyShown = false;
+      document.querySelector(".recompile-group").classList.remove("compiling");
     }
   }
 
