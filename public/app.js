@@ -57,7 +57,12 @@
   // generated from both.
   // A narrow screen (a phone) shows one pane at a time and keeps the sidebar in a drawer.
   const narrow = window.matchMedia("(max-width: 760px)");
-  const editor = CodeMirror($("editor-host"), {
+  // A touch screen gets a plain textarea (see plain-editor.js): CodeMirror's own selection and rendering
+  // do not work well with the touch handles, "Select all" and the keyboard.
+  const plainEditor = window.matchMedia("(pointer: coarse)").matches;
+  const editor = plainEditor
+    ? HeliumPlainEditor.create($("editor-host"), { value: state.source, onSave: () => compile() })
+    : CodeMirror($("editor-host"), {
     value: state.source,
     mode: "markdown",
     lineNumbers: !narrow.matches,
@@ -74,8 +79,8 @@
     },
   });
   const markdownDoc = editor.getDoc();
-  const cssDoc = CodeMirror.Doc(state.template, "css");
-  const htmlDoc = CodeMirror.Doc("", "htmlmixed");
+  const cssDoc = plainEditor ? HeliumPlainEditor.Doc(state.template) : CodeMirror.Doc(state.template, "css");
+  const htmlDoc = plainEditor ? HeliumPlainEditor.Doc("") : CodeMirror.Doc("", "htmlmixed");
   let sourceView = "markdown";
 
   // the title of the PDF: the front matter's, else the first heading, else the project name
@@ -775,12 +780,17 @@
   const ZOOM_MIN = 0.1;
   const ZOOM_MAX = 32;
   const MAX_TILE = 4096; // device pixels on a side: stays below the drawing buffer limit of most GPUs
+  // Device pixels in a tile. A tile is painted (on the main thread) and kept as a canvas, 4 bytes a
+  // pixel, for each page near the view, so on a phone, whose screen is at 3 pixels per CSS pixel, tiles
+  // of what is in view plus half a screen around it took a second to paint and many tens of MB each.
+  const MAX_TILE_AREA = window.matchMedia("(pointer: coarse)").matches ? 4e6 : MAX_TILE * MAX_TILE;
   let gpuTiled = new Set(); // the slots that have a tile, so that the others need not be looked at
   let gpuSlots = []; // per page: { box, canvas, width, height (CSS pixels at 100%), scale, tile }
   let gpuDoc = 0; // bumped for every document that is loaded
   let gpuToken = 0;
   let gpuZooming = false; // a zoom gesture is under way: the tiles are not repainted until it pauses
   let gpuZoomTimer = 0;
+  let gpuContent = null; // the box that holds the page boxes
   let gpuGesture = null; // the anchor of the zoom gesture under way
 
   const clampZoom = (zoom) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom));
@@ -862,7 +872,10 @@
     }
     gpuSlots = slots;
     if (!reuse) gpuTiled = new Set();
-    if (!reuse || container.children.length !== slots.length) container.replaceChildren(...slots.map((slot) => slot.box));
+    // the pages are in a box of their own, which a pinch moves and scales as a whole (see below)
+    gpuContent ??= Object.assign(document.createElement("div"), { className: "gpu-pages" });
+    if (gpuContent.parentNode !== container) container.replaceChildren(gpuContent);
+    if (!reuse || gpuContent.children.length !== slots.length) gpuContent.replaceChildren(...slots.map((slot) => slot.box));
   }
 
   function placeTile(slot) {
@@ -959,9 +972,11 @@
     const paint = (i) => {
       const slot = gpuSlots[i];
       const { visible, ahead } = info.get(i);
-      const max = MAX_TILE / dpr;
-      const [x0, x1] = fitSpan(ahead.x0, ahead.x1, visible?.x0 ?? ahead.x0, visible?.x1 ?? ahead.x1, max);
-      const [y0, y1] = fitSpan(ahead.y0, ahead.y1, visible?.y0 ?? ahead.y0, visible?.y1 ?? ahead.y1, max);
+      const [x0, x1] = fitSpan(ahead.x0, ahead.x1, visible?.x0 ?? ahead.x0, visible?.x1 ?? ahead.x1, MAX_TILE / dpr);
+      // the height is what the area allows for that width, and never less than what is in view
+      const inView = visible ? (visible.x1 - visible.x0) * (visible.y1 - visible.y0) * dpr * dpr : 0;
+      const room = Math.min(MAX_TILE, Math.floor(Math.max(MAX_TILE_AREA, inView * 1.3) / Math.max(1, (x1 - x0) * dpr))) / dpr;
+      const [y0, y1] = fitSpan(ahead.y0, ahead.y1, visible?.y0 ?? ahead.y0, visible?.y1 ?? ahead.y1, room);
       const x = Math.floor(x0 * dpr) / dpr; // on whole device pixels, so the tile is not resampled
       const y = Math.floor(y0 * dpr) / dpr;
       const w = Math.ceil((x1 - x) * dpr);
@@ -1372,25 +1387,13 @@
       },
       { passive: false }
     );
-    // Safari reports a pinch as gesture events; everywhere else it is two touches
-    let gestureStart = 1;
-    let gesturesSeen = false;
-    let pinch = null;
-    $("pdf-viewer").addEventListener("gesturestart", (event) => {
-      event.preventDefault();
-      gesturesSeen = true;
-      pinch = null;
-      cancelAnimationFrame(zoomAnimation);
-      gestureStart = effectiveZoom();
-    });
-    $("pdf-viewer").addEventListener("gesturechange", (event) => {
-      event.preventDefault();
-      applyZoom(gestureStart * event.scale, event.clientX, event.clientY);
-    });
-
-    // The browser's own pinch would zoom the whole page, so the viewer takes the touches (`touch-action`
-    // leaves it one finger to scroll with). The point between the fingers stays under them, which also
-    // pans.
+    // A pinch with two fingers. While it lasts nothing is laid out: the box that holds the pages is moved
+    // and scaled by the browser's compositor so that the point that was between the fingers stays between
+    // them, which zooms and pans in one movement. When the fingers lift, the pages are laid out at the
+    // new zoom once, the same point is put where the fingers ended, and the tiles are painted sharp.
+    // The browser must not scroll as well, or the two movements fight: the viewer cannot scroll while
+    // the fingers are down (which also holds when the second finger came down in the middle of a scroll,
+    // where the browser would not let a touch handler stop it).
     const viewerElement = $("pdf-viewer");
     viewerElement.style.touchAction = "pan-x pan-y";
     const middle = (touches) => ({
@@ -1398,33 +1401,102 @@
       y: (touches[0].clientY + touches[1].clientY) / 2,
       spread: Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY) || 1,
     });
+    let pinch = null;
+    // Written straight from the touch event, not from an animation frame: the browser takes the latest
+    // value for each frame it draws, and this does not depend on how often animation frames run.
+    const showPinch = () => {
+      if (!pinch) return;
+      const { factor, origin } = pinch;
+      const x = pinch.x - origin.x - factor * (pinch.startX - origin.x);
+      const y = pinch.y - origin.y - factor * (pinch.startY - origin.y);
+      gpuContent.style.transform = `translate(${x}px, ${y}px) scale(${factor})`;
+    };
     viewerElement.addEventListener(
       "touchstart",
       (event) => {
-        if (event.touches.length !== 2 || gesturesSeen || !gpuSlots.length) return;
+        if (event.touches.length !== 2 || pinch || !gpuSlots.length || !gpuContent) return;
         if (event.cancelable) event.preventDefault();
         cancelAnimationFrame(zoomAnimation);
-        pinch = { ...middle(event.touches), zoom: effectiveZoom() };
+        clearTimeout(gpuZoomTimer);
+        const now = middle(event.touches);
+        const box = gpuContent.getBoundingClientRect();
+        pinch = {
+          startX: now.x,
+          startY: now.y,
+          x: now.x,
+          y: now.y,
+          spread: now.spread,
+          factor: 1,
+          zoom: effectiveZoom(),
+          origin: { x: box.left, y: box.top }, // where the pages are, with no transform on them
+          anchor: gpuAnchor(now.x, now.y),
+        };
+        gpuZooming = true;
+        viewerElement.style.overflow = "hidden";
+        gpuContent.style.willChange = "transform";
       },
       { passive: false }
     );
     viewerElement.addEventListener(
       "touchmove",
       (event) => {
-        if (!pinch || event.touches.length !== 2) return;
+        if (!pinch || event.touches.length < 2) return;
         if (event.cancelable) event.preventDefault();
         const now = middle(event.touches);
-        applyZoom(pinch.zoom * (now.spread / pinch.spread), pinch.x, pinch.y);
-        viewerElement.scrollLeft += pinch.x - now.x;
-        viewerElement.scrollTop += pinch.y - now.y;
+        pinch.x = now.x;
+        pinch.y = now.y;
+        pinch.factor = Math.min(ZOOM_MAX / pinch.zoom, Math.max(ZOOM_MIN / pinch.zoom, now.spread / pinch.spread));
+        showPinch();
       },
       { passive: false }
     );
     const endPinch = (event) => {
-      if (event.touches.length < 2) pinch = null;
+      if (!pinch || event.touches.length >= 2) return;
+      const done = pinch;
+      pinch = null;
+      gpuContent.style.transform = "";
+      gpuContent.style.willChange = "";
+      state.zoom = String(clampZoom(done.zoom * done.factor));
+      syncZoomSelect();
+      persist();
+      layoutGpuPages();
+      if (done.anchor) restoreGpuAnchor({ ...done.anchor, clientX: done.x, clientY: done.y });
+      viewerElement.style.overflow = "";
+      gpuZooming = false;
+      gpuGesture = null;
+      requestAnimationFrame(() => paintGpuVisible());
     };
     viewerElement.addEventListener("touchend", endPinch);
     viewerElement.addEventListener("touchcancel", endPinch);
+    // Safari also reports a pinch as gesture events, and zooms the page with them unless they are stopped
+    for (const type of ["gesturestart", "gesturechange", "gestureend"]) {
+      document.addEventListener(type, (event) => event.preventDefault());
+    }
+  }
+
+  // `?fps` shows how often the browser draws frames and delivers touch moves, to see what a device does
+  if (new URLSearchParams(location.search).has("fps")) {
+    const meter = Object.assign(document.createElement("div"), { className: "fps-meter" });
+    document.body.append(meter);
+    let frames = 0;
+    let moves = 0;
+    let worst = 0;
+    let last = performance.now();
+    let since = last;
+    const tick = (now) => {
+      frames++;
+      worst = Math.max(worst, now - last);
+      last = now;
+      if (now - since >= 500) {
+        const seconds = (now - since) / 1000;
+        meter.textContent = `${Math.round(frames / seconds)} frames/s · ${Math.round(moves / seconds)} touch moves/s · longest frame ${Math.round(worst)} ms`;
+        frames = moves = worst = 0;
+        since = now;
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+    document.addEventListener("touchmove", () => moves++, { passive: true, capture: true });
   }
 
   // ---------- layout ----------
