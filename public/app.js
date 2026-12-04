@@ -34,6 +34,7 @@
     showSidebar: saved.showSidebar ?? true,
     sideTab: saved.sideTab === "outline" ? "outline" : "style",
     zoom: saved.zoom || "fit-width",
+    scrollSync: saved.scrollSync ?? true, // the preview follows the editor (`?gpu` only)
   };
   let saveTimer;
   function persist() {
@@ -1039,7 +1040,7 @@
   }
 
   function syncPreview() {
-    if (!GPU || !gpu || gpuZooming || sourceView !== "markdown" || !gpuSlots.length) return;
+    if (!GPU || !state.scrollSync || !gpu || gpuZooming || sourceView !== "markdown" || !gpuSlots.length) return;
     const container = $("pdf-viewer");
     const info = editor.getScrollInfo();
     const max = Math.max(0, container.scrollHeight - container.clientHeight);
@@ -1053,13 +1054,25 @@
 
   let syncFrame = 0;
   editor.on("scroll", () => {
-    if (!GPU || syncFrame) return;
+    if (!GPU || !state.scrollSync || syncFrame) return;
     syncFollows = true;
     syncFrame = requestAnimationFrame(() => {
       syncFrame = 0;
       syncPreview();
     });
   });
+  const syncButton = $("sync-btn");
+  syncButton.hidden = !GPU;
+  syncButton.setAttribute("aria-pressed", String(state.scrollSync));
+  syncButton.onclick = () => {
+    state.scrollSync = !state.scrollSync;
+    syncButton.setAttribute("aria-pressed", String(state.scrollSync));
+    persist();
+    if (state.scrollSync) {
+      syncFollows = true;
+      syncPreview();
+    }
+  };
   // the preview is the reader's when they scroll it themselves
   for (const type of ["wheel", "pointerdown", "touchstart", "keydown"]) {
     $("pdf-viewer").addEventListener(type, () => (syncFollows = false), { passive: true });

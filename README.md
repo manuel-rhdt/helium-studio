@@ -53,7 +53,8 @@ the layout on screen. The preview is then not the PDF, so differences between th
 The preview scrolls with the editor: every block of the Markdown carries `data-src-line` and `data-src-end` (the
 lines it came from), `GpuViewer.query` says where the layout put each one, and the line at the top of the editor
 is found in the preview by interpolating between the blocks around it. Scrolling the preview yourself stops it
-following until the editor scrolls again. The attributes are only added in this mode (they are `data-` attributes,
+following until the editor scrolls again. The link button in the preview toolbar turns the sync off and on (it is
+remembered). The attributes are only added in this mode (they are `data-` attributes,
 so they make no PDF destinations the way ids would).
 
 ## Scripts without a built-in font
