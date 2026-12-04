@@ -526,6 +526,42 @@
     });
   }
 
+  // Experimental: `?gpu` paints the pages with Vello GPU through WebGL2, straight from umbruch's layout,
+  // instead of making a PDF and drawing that with pdf.js. The renderer needs a canvas, so umbruch runs on
+  // the main thread in this mode (typing stalls while a document is laid out); the PDF is only made, in
+  // the worker, when it is downloaded.
+  const GPU = new URLSearchParams(location.search).has("gpu");
+  let gpu = null; // { viewer, canvas, mod }
+  let lastHtml = null;
+  let gpuPages = 0;
+  let gpuMs = 0;
+
+  async function startGpu() {
+    if (gpu) return gpu;
+    setStatus("Loading the renderer…");
+    const mod = await import("./umbruch/umbruch_wasm.js");
+    await mod.default();
+    if (!mod.GpuViewer) throw new Error("this umbruch build has no GpuViewer (build it with --features gpu-output)");
+    const canvas = document.createElement("canvas");
+    const viewer = new mod.GpuViewer(canvas);
+    while (!viewer.ready()) await new Promise((resolve) => requestAnimationFrame(resolve));
+    gpu = { viewer, canvas, mod };
+    return gpu;
+  }
+
+  async function renderOnGpu(html) {
+    try {
+      const { viewer } = await startGpu();
+      await new Promise((resolve) => setTimeout(resolve)); // let the status text paint before layout blocks
+      const started = performance.now();
+      gpuPages = viewer.load(html);
+      gpuMs = performance.now() - started;
+      return { ok: true, pages: gpuPages, log: viewer.log, ms: gpuMs };
+    } catch (err) {
+      return { ok: false, error: String(err?.message ?? err), log: "", ms: 0 };
+    }
+  }
+
   async function compile() {
     clearTimeout(autoTimer);
     if (compiling) {
@@ -540,7 +576,7 @@
     // Google Fonts that the style names are fetched (once, then cached) and embedded for the renderer
     setStatus("");
     const fonts = await HeliumFonts.embed(buildHtml());
-    const result = await renderInWorker(fonts.html);
+    const result = GPU ? await renderOnGpu(fonts.html) : await renderInWorker(fonts.html);
     if (markdownErrors.length || fonts.warnings.length) {
       result.log = [...markdownErrors.map((e) => `[WARN markdown] ${e}`), ...fonts.warnings, result.log]
         .filter(Boolean)
@@ -548,12 +584,18 @@
     }
 
     if (result.ok) {
-      lastPdf = result.pdf;
+      lastPdf = GPU ? null : result.pdf;
+      lastHtml = fonts.html;
       $("download").disabled = false;
       try {
-        await renderPdf(lastPdf.slice());
+        if (GPU) {
+          const painted = drawGpuPages();
+          setStatus(`Layout ${(result.ms / 1000).toFixed(2)} s, GPU paint ${(painted / 1000).toFixed(2)} s`);
+        } else {
+          await renderPdf(lastPdf.slice());
+          setStatus(`Compiled in ${(result.ms / 1000).toFixed(2)} s`);
+        }
         $("pdf-viewer").classList.remove("stale");
-        setStatus(`Compiled in ${(result.ms / 1000).toFixed(2)} s`);
       } catch (err) {
         Object.assign(result, { ok: false, error: `Could not display the PDF: ${err.message}` });
       }
@@ -608,6 +650,10 @@
   // done; the rest are drawn afterwards unless a newer call (another compile, a zoom) takes over.
   let drawToken = 0;
   async function drawPages() {
+    if (GPU) {
+      if (gpu && gpuPages) drawGpuPages();
+      return;
+    }
     if (!pdfDoc) return;
     const token = ++drawToken;
     const doc = pdfDoc;
@@ -674,6 +720,37 @@
     (async () => {
       for (const i of rest) if (!(await drawPage(i))) return;
     })().catch((err) => console.error("Could not draw a page", err));
+  }
+
+  // The GPU viewer (see GPU above): every page is painted into the viewer's one WebGL canvas and copied
+  // into a 2D canvas of its own, because a page needs its own canvas to stay on screen and a browser
+  // allows only a few WebGL contexts. Returns the milliseconds spent painting.
+  function drawGpuPages() {
+    const { viewer, canvas: glCanvas } = gpu;
+    const started = performance.now();
+    const container = $("pdf-viewer");
+    const dpr = window.devicePixelRatio || 1;
+    const scrollRatio = container.scrollHeight > container.clientHeight ? container.scrollTop / container.scrollHeight : 0;
+    const canvases = [];
+    for (let i = 0; i < gpuPages; i++) {
+      const [width, height] = viewer.page_size(i); // CSS pixels
+      const available = container.clientWidth - 32;
+      let scale = Number(state.zoom);
+      if (state.zoom === "fit-width") scale = Math.max(0.25, available / width);
+      else if (state.zoom === "fit-page") scale = Math.max(0.25, Math.min(available / width, (container.clientHeight - 32) / height));
+      const [w, h] = viewer.render_page(i, scale * dpr);
+      const canvas = document.createElement("canvas");
+      canvas.className = "pdf-page";
+      canvas.width = w;
+      canvas.height = h;
+      canvas.style.width = `${Math.floor(width * scale)}px`;
+      canvas.style.height = `${Math.floor(height * scale)}px`;
+      canvas.getContext("2d").drawImage(glCanvas, 0, 0); // before anything else touches the WebGL canvas
+      canvases.push(canvas);
+    }
+    container.replaceChildren(...canvases);
+    container.scrollTop = scrollRatio * container.scrollHeight;
+    return performance.now() - started;
   }
 
   // ---------- logs ----------
@@ -751,7 +828,13 @@
   document.addEventListener("click", () => (menu.hidden = true));
   syncAutoMenu();
 
-  $("download").onclick = () => {
+  $("download").onclick = async () => {
+    if (GPU && !lastPdf && lastHtml) {
+      setStatus("Making the PDF…");
+      const result = await renderInWorker(lastHtml);
+      if (result.ok) lastPdf = result.pdf;
+      setStatus(result.ok ? "" : result.error);
+    }
     if (!lastPdf) return;
     const url = URL.createObjectURL(new Blob([lastPdf], { type: "application/pdf" }));
     const a = document.createElement("a");
