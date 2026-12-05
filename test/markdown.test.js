@@ -189,3 +189,42 @@ test("blocks carry their source lines only when asked, also the ones drawn by cu
   assert.match(html, /<[a-z]+ data-src-line="12" data-src-end="15"[^>]*>/); // the math block
   assert.equal((html.match(/data-src-line/g) ?? []).length, (html.match(/data-src-end/g) ?? []).length);
 });
+
+test("\\label inside display math names the equation and is removed from the TeX", () => {
+  const html = render("$$\n\\int_0^1 x\\,dx = \\tfrac12 \\label{eq:half}\n$$\n\nSee @eq:half.");
+  assert.match(html, /<div class="equation" id="eq:half"><math/);
+  assert.doesNotMatch(html, /label/);
+  assert.match(html, /<a class="xref xref-eq" href="#eq:half"><span class="xref-id">eq:half<\/span><\/a>/);
+});
+
+test("\\label works on one line, in an aligned environment, and with the hyphen form", () => {
+  assert.match(render("$$ x^2 \\label{eq-sq} $$"), /id="eq-sq"/);
+  const aligned = render("$$\n\\begin{aligned}\na &= b \\label{eq:a} \\\\\nc &= d\n\\end{aligned}\n$$");
+  assert.match(aligned, /id="eq:a"/);
+  assert.doesNotMatch(aligned, /label/);
+  assert.match(render("see @eq-sq"), /xref-eq/);
+});
+
+test("an explicit {#id} wins over \\label, and every label leaves the TeX", () => {
+  const html = render("$$ a \\label{eq:one} \\\\ b \\label{eq:two} $$ {#eq-explicit}");
+  assert.match(html, /id="eq-explicit"/);
+  assert.doesNotMatch(html, /label|eq:one|eq:two/);
+  assert.match(render("$$ a \\label{eq:one} \\\\ b \\label{eq:two} $$"), /id="eq:one"/); // the first label names it
+});
+
+test("a line break before the word label is not a \\label command", () => {
+  const html = render("$$ a \\\\label{x} $$");
+  assert.doesNotMatch(html, /class="equation"/);
+});
+
+test("\\label is left alone outside display math", () => {
+  assert.match(render("Inline $x \\label{eq:no}$ and `\\label{eq:code}`"), /eq:code/);
+  assert.doesNotMatch(render("Inline $x$ and `\\label{eq:code}`"), /class="equation"/);
+});
+
+test("cross-reference kinds are read from the id, with either separator", () => {
+  const ids = markdown.renderBody("$$ x \\label{thm:a} $$\n\n## S {#sec-s}\n\n@sec-s and @thm:a\n").model.ids;
+  assert.equal(ids["thm:a"], "div");
+  assert.match(render("@lem:name and @eq-x."), /xref-lem[^>]*href="#lem:name"/);
+  assert.doesNotMatch(render("write to ada@sec-x.org and ada@sec:x.org"), /xref/);
+});

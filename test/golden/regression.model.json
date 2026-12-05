@@ -11,6 +11,7 @@
     "sec-text": "h1",
     "sec-math": "h2",
     "eq-system": "div",
+    "eq:energy": "div",
     "thm-main": "div",
     "sec-figures": "h2",
     "fig-box": "div",

@@ -34,7 +34,13 @@ $$
 \end{aligned}
 $$ {#eq-system}
 
-See @eq-system, @sec-text and @thm-main; @fig-missing has no target.
+A TeX-style label names an equation too:
+
+$$
+E = mc^2 \label{eq:energy}
+$$
+
+See @eq-system, @eq:energy, @sec-text and @thm-main; @fig-missing has no target.
 
 ::: {.theorem #thm-main title="Main result"}
 For all $x$, $f(x) \ge 0$.

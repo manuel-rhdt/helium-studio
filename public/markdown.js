@@ -88,6 +88,9 @@
     return true;
   }
 
+  // \label{name} in TeX (not the end of a line break `\\`, which is followed by a label as text)
+  const MATH_LABEL = /(?<!\\)\\label\{([A-Za-z][\w:.-]*)\}/g;
+
   // A line starting with $$ opens display math that ends at the next line ending with $$
   // (which may be the same line).
   function mathBlock(state, startLine, endLine, silent) {
@@ -126,7 +129,15 @@
     state.line = nextLine + 1;
     const token = state.push("math_block", "math", 0);
     token.block = true;
-    token.content = lines.join("\n").trim();
+    // `\label{eq:gauss}` in the math names the equation as `{#eq:gauss}` after it does; the first label
+    // is the equation's id (an explicit {#id} wins) and all of them are removed from the TeX
+    let content = lines.join("\n").trim();
+    const labels = [...content.matchAll(MATH_LABEL)];
+    if (labels.length) {
+      label ??= labels[0][1];
+      content = content.replace(MATH_LABEL, "").replace(/[ \t]+$/gm, "").trim();
+    }
+    token.content = content;
     token.markup = "$$";
     token.meta = { id: label };
     token.map = [startLine, state.line];
@@ -251,7 +262,7 @@
   // (xref-level-<n> for a heading, xref-missing if there is no such id), and the style sheet writes
   // the text with target-counter(). The prefix is the kind of the element, as in Quarto.
   const XREF_KINDS = ["fig", "tbl", "eq", "sec", "thm", "lem", "cor", "prp", "cnj", "def", "exm", "exr"];
-  const XREF = new RegExp(`^@((?:${XREF_KINDS.join("|")})-[\\w:.-]*[\\w])`);
+  const XREF = new RegExp(`^@((?:${XREF_KINDS.join("|")})[-:][\\w:.-]*[\\w])`);
   function crossReference(state, silent) {
     if (state.src.charCodeAt(state.pos) !== 0x40) return false;
     if (state.pos > 0 && /[\w@.-]/.test(state.src[state.pos - 1])) return false; // ada@sec-x.org
@@ -365,7 +376,7 @@
   md.renderer.rules.xref = (tokens, index, options, env) => {
     const id = tokens[index].meta.id;
     const tag = env.ids?.get(id);
-    const kind = id.slice(0, id.indexOf("-"));
+    const kind = id.match(/^[a-z]+/)[0];
     const classes = ["xref", `xref-${kind}`];
     if (!tag) classes.push("xref-missing");
     else if (/^h[1-6]$/.test(tag)) classes.push(`xref-level-${tag.slice(1)}`);
