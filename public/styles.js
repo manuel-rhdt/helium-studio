@@ -305,25 +305,31 @@
 :where(.syntax-property, .syntax-attribute, .syntax-meta) { color: #755022; }
 `;
 
-  function buildDocument(bodyHtml, template, values, title, lang) {
+  function documentParts(bodyHtml, template, values, title, lang, stylesheetHref) {
     const { css, classes } = build(template, values);
     const defaults = (bodyHtml.includes('class="footnote"') ? footnoteCss : "") +
       (bodyHtml.includes('class="syntax-') ? syntaxCss : "");
-    // `</style` would end the style element early
-    const safeCss = css.replace(/<\/(style)/gi, "<\\/$1");
-    return `<!DOCTYPE html>
+    const stylesheet = defaults + css;
+    // Keep an inline option for the WASM renderer, which has no local stylesheet files.
+    const styleTag = stylesheetHref ? `<link rel="stylesheet" href="${escapeHtml(stylesheetHref)}">`
+      : `<style>\n${stylesheet.replace(/<\/(style)/gi, "<\\/$1")}</style>`;
+    const html = `<!DOCTYPE html>
 <html lang="${escapeHtml(lang || "en")}">
 <head>
 <meta charset="utf-8">
 <title>${escapeHtml(title || "Document")}</title>
-<style>
-${defaults}${safeCss}</style>
+${styleTag}
 </head>
 <body${classes.length ? ` class="${escapeHtml(classes.join(" "))}"` : ""}>
 ${bodyHtml}</body>
 </html>
 `;
+    return { html, css: stylesheet };
   }
 
-  return { parseTemplate, defaults, resolve, check, build, fillPageRules, buildDocument };
+  function buildDocument(bodyHtml, template, values, title, lang) {
+    return documentParts(bodyHtml, template, values, title, lang).html;
+  }
+
+  return { parseTemplate, defaults, resolve, check, build, fillPageRules, buildDocument, documentParts };
 });

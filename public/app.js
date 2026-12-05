@@ -83,8 +83,17 @@
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   const fileStem = () => (state.name || "document").replace(/[^\w.-]+/g, "_");
+  const stylesheetName = () => `${fileStem()}-document.css`;
   async function exportFile(name) {
     try {
+      if (name === "document.html" || name === "document.css") {
+        await assetReady;
+        const href = stylesheetName();
+        const { html, css } = buildOutput(href);
+        if (name === "document.html") download(`${fileStem()}-${name}`, html, "text/html;charset=utf-8");
+        else download(href, (await HeliumFonts.embedStylesheet(css)).css, "text/css;charset=utf-8");
+        return;
+      }
       const contents = name === "workspace.json"
         ? HeliumWorkspace.serialize(state, await assetStorage.get(state.assetEntries ?? []))
         : HeliumWorkspace.files(state)[name];
@@ -168,21 +177,20 @@
 
   // The complete HTML document that is sent to helium.
   // also returns the problems of the Markdown (front matter that is not valid YAML) for the log
-  let markdownErrors = [];
-  function buildHtml() {
+  function buildOutput(stylesheetHref) {
     const { html, meta, errors } = HeliumMarkdown.renderDocument(markdownDoc.getValue(), {
       sourceLines: GPU,
       resolveImage: (src) => HeliumAssets.imageUrl(src, workspaceAssets),
     });
-    markdownErrors = errors;
     const lang = typeof meta.lang === "string" && /^[A-Za-z]{2,3}(-[A-Za-z0-9]+)*$/.test(meta.lang) ? meta.lang : "en";
-    return HeliumStyles.buildDocument(html, state.template, state.styleValues, documentTitle(meta), lang);
+    const output = HeliumStyles.documentParts(html, state.template, state.styleValues, documentTitle(meta), lang, stylesheetHref);
+    return { ...output, errors };
   }
 
   function refreshHtmlView() {
     if (sourceView !== "html") return;
     const scroll = editor.getScrollInfo();
-    htmlDoc.setValue(buildHtml());
+    htmlDoc.setValue(buildOutput(stylesheetName()).html);
     editor.scrollTo(scroll.left, scroll.top);
   }
 
@@ -218,7 +226,7 @@
     const isHtml = view === "html";
     $("source-tab").textContent = { markdown: "main.md", css: "style.css", html: "document.html" }[view];
     $("source-hint").textContent = isHtml
-      ? "Generated from your Markdown and Style · read-only"
+      ? "Export the HTML and its stylesheet from the sidebar"
       : view === "css"
         ? "@settings comments define the Style sidebar"
         : state.githubProject ? "Ctrl/⌘ + S to save" : "Ctrl/⌘ + S to recompile";
@@ -701,7 +709,8 @@
 
     await assetReady;
     // Google Fonts that the style names are fetched (once, then cached) and embedded for the renderer
-    const fonts = await HeliumFonts.embed(buildHtml());
+    const { html, errors: markdownErrors } = buildOutput();
+    const fonts = await HeliumFonts.embed(html);
     const result = GPU ? await renderOnGpu(fonts.html) : await renderInWorker(fonts.html);
     if (markdownErrors.length || fonts.warnings.length) {
       result.log = [...markdownErrors.map((e) => `[WARN markdown] ${e}`), ...fonts.warnings, result.log]
@@ -1402,6 +1411,7 @@
   $("project-name").oninput = (e) => {
     state.name = e.target.value;
     document.title = `${state.name} - Helium Studio`;
+    refreshHtmlView();
     persist();
   };
   document.title = `${state.name} - Helium Studio`;

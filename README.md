@@ -87,6 +87,10 @@ The document is saved in the browser's `localStorage`. A tab does not overwrite 
 tab saved: it says so and offers to download its copy, reload or overwrite. **Export** and **Import** below the
 sidebar save and read `main.md`, `style.css`, `settings.json` or everything in one `.json` file.
 
+The **HTML** tab shows the generated document with a link to its stylesheet. Choose **HTML (.html)**
+and **HTML stylesheet (.css)** from **Export** and keep both downloads in the same folder. The
+HTML stylesheet includes the selected style settings and is separate from the editable `style.css`.
+
 ### Workspace files
 
 Open the **Files** sidebar tab and choose **Add files…**. Files live under `assets/`. Use **Insert** next
