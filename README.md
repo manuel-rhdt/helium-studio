@@ -13,8 +13,7 @@ By default, no document leaves the machine.
   - `styles.js` – style templates: reads the `@settings` of a style sheet and builds the document's CSS
   - `default-template.js`, `templates/*.js` – the style templates (default, letter, two-column article,
     report), each with an example document
-  - `app.js`, `index.html`, `style.css` – CodeMirror editor, **Style**/**Outline** sidebar, pdf.js viewer
-  - `render-worker.js` – a module worker that loads umbruch and turns `{ html }` into `{ pdf, log, ms }`
+  - `app.js`, `index.html`, `style.css` – CodeMirror editor, **Style**/**Outline** sidebar, the GPU preview
   - `pipeline.js` – `build(workspace)`, the whole way from `main.md`, the style sheet and the files to the HTML
     document, the same in the page and in the command line
   - `citations.js`, `csl/` – citations and the bibliography with citeproc-js, the default style and locales
@@ -25,7 +24,7 @@ By default, no document leaves the machine.
 - `scripts/fetch-umbruch.sh` – puts the WebAssembly package into `public/umbruch/`: the newest umbruch release,
   or a build of your own (`UMBRUCH_PKG`). The deploy workflow builds umbruch itself, see below
 
-The page turns the Markdown and the style settings into one HTML document and hands it to the worker. The
+The page turns the Markdown and the style settings into one HTML document and hands it to umbruch. The
 **HTML** switch above the editor shows that generated document (read-only). Raw HTML inside the Markdown
 passes through.
 
@@ -41,7 +40,7 @@ JavaScript tooling already supports well, and does not have to match Pandoc exac
 
 ### Decisions
 
-- **One implementation, in JavaScript.** It runs in a worker in the browser and under Node in the CLI. A
+- **One implementation, in JavaScript.** It runs in the browser and under Node in the CLI. A
   second, native frontend is not planned: Temml (math) and citeproc-js (citations) exist only in JavaScript,
   so a native Markdown stage could not produce identical HTML.
 - **The reader stays markdown-it**, behind the `{ body_html, model }` boundary below. The pipeline's own
@@ -168,8 +167,7 @@ single JavaScript implementation that reason is gone.
 
 ### Execution and caching
 
-Run the whole pipeline in the worker, with a snapshot of the workspace as input, so typing is never
-blocked by Markdown, citation or template work. Cache each stage by a hash of its inputs, so a body edit does
+The pipeline runs on the main thread, with a snapshot of the workspace as input (a worker is possible later). Cache each stage by a hash of its inputs, so a body edit does
 not reformat an unchanged bibliography.
 
 ### Extensibility (later)
@@ -258,37 +256,35 @@ equivalent; figures come in as SVG or PNG.
 `umbruch_wasm` (in the umbruch repository) wraps the layout engine and PDF writer: `render(html)` returns the PDF
 bytes and the warnings. The fonts are built into the module, and the browser build has no file system and no
 system fonts, so the output is the same on every machine and only `data:` URIs load (images, `@font-face`).
-A render runs in a Web Worker so that typing is never blocked. The worker is started on the first compile,
-which downloads and compiles the module (about 16 MB, 6 MB compressed; the browser caches it), and is replaced
-if the engine crashes or a render takes longer than 60 s.
+The page loads the module on the first compile (about 16 MB, 6 MB compressed; the browser caches it) and lays the
+document out on the main thread, so typing stalls while a long document is laid out.
 
 `scripts/fetch-umbruch.sh` downloads the newest [release](https://github.com/manuel-rhdt/umbruch/releases)
 (`umbruch-wasm-<tag>.tar.gz`) and checks its SHA-256 against the `.sha256` file published with it. To pin a
 release, run `UMBRUCH_VERSION=v0.5.4 scripts/fetch-umbruch.sh`. To try a build from a checkout of umbruch, run
 `umbruch_wasm/build.sh` there and then `UMBRUCH_PKG=/path/to/umbruch/umbruch_wasm/pkg scripts/fetch-umbruch.sh`.
 
-## Experimental: GPU preview (`?gpu`)
+## The preview
 
-Open the site with `?gpu` to paint the pages with Vello GPU through WebGL2 straight from umbruch's layout, with
-no PDF in between (`GpuViewer` in `umbruch_wasm`, built with `--features gpu-output`). The deployed site has it,
-because the deploy workflow builds umbruch from the ref in `umbruch.ref` with that feature (`png-output,gpu-output`;
-a push, a manual run, or the daily run when that ref has moved, deploys). Umbruch's release packages do not have
-it, so with `scripts/fetch-umbruch.sh` alone `?gpu` reports that the build has no `GpuViewer`; build umbruch
-yourself and use `UMBRUCH_PKG` as above. The renderer needs a canvas, so umbruch runs on the main thread in
-this mode and typing stalls while a document is laid out. The PDF is written only when you click Download, from
-the layout on screen. The preview is then not the PDF, so differences between the two painters show up here.
+The pages are painted with Vello GPU through WebGL2 straight from umbruch's layout, with no PDF in between
+(`GpuViewer` in `umbruch_wasm`, built with `--features gpu-output`). There is no other preview: a browser
+without WebGL2 shows none. The deployed site has the feature, because the deploy workflow builds umbruch from the
+ref in `umbruch.ref` with it (`png-output,gpu-output`; a push, a manual run, or the daily run when that ref has
+moved, deploys). Umbruch's release packages do not have it, so with `scripts/fetch-umbruch.sh` alone the page
+reports that the build has no `GpuViewer`; build umbruch yourself and use `UMBRUCH_PKG` as above. The PDF is
+written only when you click Download, from the layout on screen. The preview is then not the PDF, so differences
+between the two painters show up here (`compare.html` lists them).
 
 The preview scrolls with the editor: every block of the Markdown carries `data-src-line` and `data-src-end` (the
 lines it came from), `GpuViewer.query` says where the layout put each one, and the line at the top of the editor
 is found in the preview by interpolating between the blocks around it. Scrolling the preview yourself stops it
 following until the editor scrolls again. The link button in the preview toolbar turns the sync off and on (it is
-remembered). The attributes are only added in this mode (they are `data-` attributes,
-so they make no PDF destinations the way ids would).
+remembered). The attributes are `data-` attributes, so they make no PDF destinations the way ids would.
 
 ## Phones and other narrow screens
 
 Below 760 px one pane is shown at a time (the Split layout shows the editor), and the Style/Outline sidebar is a
-drawer that the menu button slides in. The preview toolbar drops the labels and the zoom buttons. With `?gpu`, a
+drawer that the menu button slides in. The preview toolbar drops the labels and the zoom buttons. A
 pinch with two fingers zooms the preview: while the fingers are down the browser pans natively and the page only
 scales the pages around the point between the fingers (drawn by the compositor; the pages are laid out and painted
 sharp once when the fingers lift). Safari limits what a page's own code can do to 60 updates a second and the
@@ -563,7 +559,7 @@ scripts/dev.py                     # http://localhost:8888
 ```
 
 `dev.py` only serves `public/` with the right types for `.wasm` and JavaScript modules. Any static server that
-does the same works; opening `index.html` from `file://` does not, because module workers need http(s).
+does the same works; opening `index.html` from `file://` does not, because ES modules need http(s).
 
 ## Command line
 

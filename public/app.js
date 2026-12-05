@@ -9,9 +9,6 @@
   const $ = (id) => document.getElementById(id);
   let githubStorage;
 
-  pdfjsLib.GlobalWorkerOptions.workerSrc =
-    "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
-
   // ---------- persisted state ----------
 
   const tabId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
@@ -30,7 +27,7 @@
     showSidebar: saved.showSidebar ?? true,
     sideTab: ["outline", "files"].includes(saved.sideTab) ? saved.sideTab : "style",
     zoom: saved.zoom || "fit-width",
-    scrollSync: saved.scrollSync ?? true, // the preview follows the editor (`?gpu` only)
+    scrollSync: saved.scrollSync ?? true, // the preview follows the editor
     ...(saved.githubProject && { githubProject: saved.githubProject }),
     ...(Array.isArray(saved.assetEntries) && { assetEntries: saved.assetEntries }),
   };
@@ -131,9 +128,6 @@
     }
   });
 
-  // Experimental: `?gpu` paints the preview with Vello GPU instead of pdf.js (see below).
-  const GPU = new URLSearchParams(location.search).has("gpu");
-  $("gpu-badge").hidden = !GPU;
   let latency = null; // `?latency`, see latency.js
 
   // ---------- editor ----------
@@ -173,7 +167,7 @@
   function buildOutput(stylesheetHref) {
     return HeliumPipeline.build(
       { source: markdownDoc.getValue(), name: state.name, template: state.template, styleValues: state.styleValues, files: new Map(workspaceAssets) },
-      { stylesheetHref, sourceLines: GPU },
+      { stylesheetHref, sourceLines: true },
     );
   }
 
@@ -581,60 +575,7 @@
   const BUSY_DELAY_MS = 400;
   let busyTimer = 0;
   let pendingCompile = false;
-  let lastPdf = null;
-
-  // umbruch runs as WebAssembly in a worker (render-worker.js), so rendering is entirely client-side.
-  // The worker is created on first use; one that crashed or hung is thrown away and replaced.
-  const RENDER_TIMEOUT_MS = 60_000;
-  let worker = null;
-  let rendererReady = false;
-  let nextRequest = 0;
-  const pending = new Map();
-
-  function stopWorker(reason) {
-    worker?.terminate();
-    worker = null;
-    rendererReady = false;
-    for (const [, settle] of pending) settle({ ok: false, error: reason, log: "", ms: 0 });
-    pending.clear();
-  }
-
-  function startWorker() {
-    const w = new Worker("render-worker.js", { type: "module" });
-    w.onmessage = ({ data }) => {
-      if (data.type === "ready") {
-        rendererReady = true;
-        return;
-      }
-      const settle = pending.get(data.id);
-      pending.delete(data.id);
-      if (data.crashed) stopWorker(data.error);
-      settle?.({ ok: Boolean(data.pdf), ...data });
-    };
-    // the script or the WebAssembly module could not be loaded (or the browser has no module workers)
-    w.onerror = (event) => {
-      if (w === worker) stopWorker(`Could not load the renderer${event.message ? `: ${event.message}` : ""}`);
-    };
-    return w;
-  }
-
-  function renderInWorker(html) {
-    return new Promise((resolve) => {
-      const id = ++nextRequest;
-      const timer = setTimeout(() => {
-        if (pending.has(id)) stopWorker(`Rendering took longer than ${RENDER_TIMEOUT_MS / 1000} s and was stopped`);
-      }, RENDER_TIMEOUT_MS);
-      pending.set(id, (result) => {
-        clearTimeout(timer);
-        resolve(result);
-      });
-      if (!rendererReady) setStatus("Loading the renderer…");
-      worker ??= startWorker();
-      worker.postMessage({ id, html });
-    });
-  }
-
-  // Experimental: `?gpu` paints the pages with Vello GPU through WebGL2, straight from umbruch's layout,
+  // The preview paints the pages with Vello GPU through WebGL2, straight from umbruch's layout,
   // instead of making a PDF and drawing that with pdf.js. The renderer needs a canvas, so umbruch runs on
   // the main thread in this mode (typing stalls while a document is laid out); the PDF is only made, from
   // that same layout, when it is downloaded.
@@ -713,7 +654,7 @@
     const { html, errors: markdownErrors, references } = await buildOutput();
     showMissingFiles(references);
     const fonts = await HeliumFonts.embed(html);
-    const result = GPU ? await renderOnGpu(fonts.html) : await renderInWorker(fonts.html);
+    const result = await renderOnGpu(fonts.html);
     if (markdownErrors.length || fonts.warnings.length) {
       result.log = [...markdownErrors.map((e) => `[WARN markdown] ${e}`), ...fonts.warnings, result.log]
         .filter(Boolean)
@@ -721,20 +662,14 @@
     }
 
     if (result.ok) {
-      lastPdf = GPU ? null : result.pdf;
       $("download").disabled = false;
       try {
-        if (GPU) {
-          const painted = drawGpuPages();
-          if (syncFollows) syncPreview();
-          setStatus(`Layout ${(result.ms / 1000).toFixed(2)} s, GPU paint of the visible pages ${(painted / 1000).toFixed(2)} s`);
-        } else {
-          await renderPdf(lastPdf.slice());
-          setStatus(`Compiled in ${(result.ms / 1000).toFixed(2)} s`);
-        }
+        const painted = drawGpuPages();
+        if (syncFollows) syncPreview();
+        setStatus(`Layout ${(result.ms / 1000).toFixed(2)} s, GPU paint of the visible pages ${(painted / 1000).toFixed(2)} s`);
         $("pdf-viewer").classList.remove("stale");
       } catch (err) {
-        Object.assign(result, { ok: false, error: `Could not display the PDF: ${err.message}` });
+        Object.assign(result, { ok: false, error: `Could not display the preview: ${err.message}` });
       }
     }
     showLogs(result);
@@ -758,110 +693,13 @@
     $("compile-status").textContent = text;
   }
 
-  // ---------- PDF rendering ----------
+  // ---------- preview ----------
 
-  let pdfDoc = null;
-  // One pdf.js worker for the whole session: without it every getDocument starts a new worker (and
-  // parses pdf.worker.js again), and destroying the previous document tears that worker down.
-  const pdfWorker = new pdfjsLib.PDFWorker();
-
-  async function renderPdf(data) {
-    const doc = await pdfjsLib.getDocument({ data, worker: pdfWorker }).promise;
-    if (pdfDoc) pdfDoc.destroy();
-    pdfDoc = doc;
-    await drawPages();
+  function drawPages() {
+    if (gpu && gpuPages) drawGpuPages();
   }
 
-  function currentScale(page) {
-    const viewer = $("pdf-viewer");
-    const base = page.getViewport({ scale: 1 });
-    const availableWidth = viewer.clientWidth - 32;
-    if (state.zoom === "fit-width") return Math.max(0.25, availableWidth / base.width);
-    if (state.zoom === "fit-page") {
-      return Math.max(0.25, Math.min(availableWidth / base.width, (viewer.clientHeight - 32) / base.height));
-    }
-    return Number(state.zoom) * (96 / 72);
-  }
-
-  // Draws pdfDoc into the viewer. The canvases of the previous drawing stay in place (stretched if the
-  // size changed) so the layout and the scroll position hold, and the pages are redrawn one by one, those
-  // in view first, each swapped in when it is finished. The promise resolves once the pages in view are
-  // done; the rest are drawn afterwards unless a newer call (another compile, a zoom) takes over.
-  let drawToken = 0;
-  async function drawPages() {
-    if (GPU) {
-      if (gpu && gpuPages) drawGpuPages();
-      return;
-    }
-    if (!pdfDoc) return;
-    const token = ++drawToken;
-    const doc = pdfDoc;
-    const viewer = $("pdf-viewer");
-    const dpr = window.devicePixelRatio || 1;
-
-    const pages = await Promise.all(Array.from({ length: doc.numPages }, (_, i) => doc.getPage(i + 1)));
-    if (token !== drawToken) return;
-    const viewports = pages.map((page) => page.getViewport({ scale: currentScale(page) }));
-
-    // keep the reading position across recompiles and zooms, like Overleaf does
-    const scrollRatio = viewer.scrollHeight > viewer.clientHeight ? viewer.scrollTop / viewer.scrollHeight : 0;
-    const scrollTop = viewer.scrollTop;
-    const old = [...viewer.querySelectorAll("canvas.pdf-page")];
-    let resized = old.length !== pages.length;
-    const slots = viewports.map((viewport, i) => {
-      const canvas = old[i] ?? document.createElement("canvas");
-      canvas.className = "pdf-page";
-      const width = `${Math.floor(viewport.width)}px`;
-      const height = `${Math.floor(viewport.height)}px`;
-      if (canvas.style.width !== width || canvas.style.height !== height) resized = true;
-      canvas.style.width = width;
-      canvas.style.height = height;
-      return canvas;
-    });
-    if (old.length !== slots.length || viewer.children.length !== slots.length) viewer.replaceChildren(...slots);
-    viewer.scrollTop = resized ? scrollRatio * viewer.scrollHeight : scrollTop;
-
-    // pages in view first, then outward from them
-    const view = viewer.getBoundingClientRect();
-    const distance = slots.map((canvas) => {
-      const r = canvas.getBoundingClientRect();
-      return r.bottom < view.top ? view.top - r.bottom : r.top > view.bottom ? r.top - view.bottom : 0;
-    });
-    const order = slots.map((_, i) => i).sort((a, b) => distance[a] - distance[b] || a - b);
-
-    const drawPage = async (i) => {
-      const viewport = viewports[i];
-      const canvas = document.createElement("canvas");
-      canvas.className = "pdf-page";
-      canvas.width = Math.floor(viewport.width * dpr);
-      canvas.height = Math.floor(viewport.height * dpr);
-      canvas.style.width = slots[i].style.width;
-      canvas.style.height = slots[i].style.height;
-      try {
-        await pages[i].render({
-          canvasContext: canvas.getContext("2d"),
-          viewport,
-          transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : null,
-        }).promise;
-      } catch (err) {
-        if (doc !== pdfDoc) return false; // the document was replaced by a newer compile meanwhile
-        throw err;
-      }
-      if (token !== drawToken) return false;
-      slots[i].replaceWith(canvas);
-      slots[i] = canvas;
-      return true;
-    };
-
-    const visible = order.filter((i) => distance[i] === 0);
-    const rest = order.filter((i) => distance[i] !== 0);
-    for (const i of visible) if (!(await drawPage(i))) return;
-    (async () => {
-      for (const i of rest) if (!(await drawPage(i))) return;
-    })().catch((err) => console.error("Could not draw a page", err));
-  }
-
-  // The GPU viewer (see GPU above). Every page is a box of its final size, so the layout and the scroll
+  // The GPU viewer (see above). Every page is a box of its final size, so the layout and the scroll
   // position hold, with one tile canvas in it that holds just the part of the page that is in view (and
   // half a screen around it), painted at the device's resolution. At 100% that is the whole page; zoomed
   // far in, a whole page would be far larger than a canvas can be, and the tile is all that exists.
@@ -1111,19 +949,19 @@
 
   // coming back to the page is when a lost context shows
   document.addEventListener("visibilitychange", () => {
-    if (GPU && !document.hidden) paintGpuVisible();
+    if (!document.hidden) paintGpuVisible();
   });
 
   let gpuScrollFrame = 0;
   $("pdf-viewer").addEventListener("scroll", () => {
-    if (!GPU || gpuScrollFrame || gpuZooming) return;
+    if (gpuScrollFrame || gpuZooming) return;
     gpuScrollFrame = requestAnimationFrame(() => {
       gpuScrollFrame = 0;
       paintGpuVisible();
     });
   });
 
-  // ---------- scroll sync (GPU mode) ----------
+  // ---------- scroll sync ----------
 
   // The editor drives the preview: the line at the top of the editor is put at the top of the preview.
   // Every block of the Markdown carries the lines it came from (`data-src-line`, `data-src-end`) and the
@@ -1160,7 +998,7 @@
 
   // Puts the preview where `line` of the source is (by default the line at the top of the editor).
   function syncPreview(line = null) {
-    if (!GPU || !state.scrollSync || !gpu || gpuZooming || sourceView !== "markdown" || !gpuSlots.length) return;
+    if (!state.scrollSync || !gpu || gpuZooming || sourceView !== "markdown" || !gpuSlots.length) return;
     const container = $("pdf-viewer");
     if (!container.clientHeight) return; // not shown
     const info = editor.getScrollInfo();
@@ -1176,7 +1014,7 @@
 
   let syncFrame = 0;
   editor.on("scroll", () => {
-    if (!GPU || !state.scrollSync || syncFrame) return;
+    if (!state.scrollSync || syncFrame) return;
     syncFollows = true;
     syncFrame = requestAnimationFrame(() => {
       syncFrame = 0;
@@ -1184,7 +1022,6 @@
     });
   });
   const syncButton = $("sync-btn");
-  syncButton.hidden = !GPU;
   syncButton.setAttribute("aria-pressed", String(state.scrollSync));
   syncButton.onclick = () => {
     state.scrollSync = !state.scrollSync;
@@ -1252,18 +1089,15 @@
   // ---------- toolbar actions ----------
 
   $("download").onclick = async () => {
-    if (GPU && !lastPdf && gpu) {
-      // written from the layout that is on screen: no second module, no second layout
-      setStatus("Making the PDF…");
-      try {
-        lastPdf = gpu.viewer.pdf();
-        setStatus("");
-      } catch (err) {
-        setStatus(String(err?.message ?? err));
-      }
+    if (!gpu) return;
+    // written from the layout that is on screen: no second module, no second layout
+    setStatus("Making the PDF…");
+    try {
+      download(`${fileStem()}.pdf`, gpu.viewer.pdf(), "application/pdf");
+      setStatus("");
+    } catch (err) {
+      setStatus(String(err?.message ?? err));
     }
-    if (!lastPdf) return;
-    download(`${fileStem()}.pdf`, lastPdf, "application/pdf");
   };
 
   $("export-select").onchange = (event) => {
@@ -1452,9 +1286,7 @@
   // ---------- zoom ----------
 
   const zoomSelect = $("zoom-select");
-  // the pdf.js viewer draws whole pages, so it stays at 200% at most; the GPU viewer draws what is in view
-  const zoomSteps = GPU ? [0.1, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4, 6, 8, 12, 16, 24, 32] : [0.5, 0.75, 1, 1.25, 1.5, 2];
-  if (!GPU) for (const option of [...zoomSelect.options]) if (Number(option.value) > 2) option.remove();
+  const zoomSteps = [0.1, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4, 6, 8, 12, 16, 24, 32];
 
   function syncZoomSelect() {
     const known = [...zoomSelect.options].some((o) => o.value === state.zoom && o.id !== "zoom-custom");
@@ -1473,7 +1305,7 @@
 
   // The scale of the page nearest the middle of the viewer, as a factor of 100%.
   function effectiveZoom() {
-    if (GPU && gpuSlots.length) {
+    if (gpuSlots.length) {
       const view = $("pdf-viewer").getBoundingClientRect();
       const anchor = gpuAnchor(view.left + view.width / 2, view.top + view.height / 2);
       return gpuSlots[anchor.index].scale;
@@ -1484,7 +1316,7 @@
   }
 
   // Sets a numeric zoom, keeping the point (clientX, clientY) of the screen over the same point of the
-  // document, and has the tiles painted sharp once the zooming pauses. Only the GPU viewer.
+  // document, and has the tiles painted sharp once the zooming pauses. 
   function applyZoom(zoom, clientX, clientY) {
     const container = $("pdf-viewer");
     const view = container.getBoundingClientRect();
@@ -1527,7 +1359,7 @@
   }
 
   function setZoom(zoom) {
-    if (GPU && zoom !== "fit-width" && zoom !== "fit-page" && gpuSlots.length) {
+    if (zoom !== "fit-width" && zoom !== "fit-page" && gpuSlots.length) {
       animateZoom(Number(zoom));
       return;
     }
@@ -1541,7 +1373,7 @@
   $("zoom-in").onclick = () => setZoom(zoomSteps.find((z) => z > effectiveZoom() * 1.01) ?? zoomSteps.at(-1));
   $("zoom-out").onclick = () => setZoom([...zoomSteps].reverse().find((z) => z < effectiveZoom() / 1.01) ?? zoomSteps[0]);
 
-  if (GPU) {
+  {
     // Ctrl + wheel is what a trackpad pinch sends (and a mouse wheel with Ctrl held)
     $("pdf-viewer").addEventListener(
       "wheel",
@@ -1661,7 +1493,7 @@
     // When one pane takes the place of the other, the new one opens at the place the old one was at
     // (the editor and the preview are not on the screen together to scroll along with each other).
     let handoff = null;
-    if (GPU && state.scrollSync && narrow.matches && sourceView === "markdown" && before !== shown) {
+    if (state.scrollSync && narrow.matches && sourceView === "markdown" && before !== shown) {
       if (before === "editor" && shown === "pdf") handoff = { to: "pdf", line: editorTopLine(editor.getScrollInfo()) };
       if (before === "pdf" && shown === "editor") handoff = { to: "editor", line: lineAtPreviewY($("pdf-viewer").scrollTop) };
     }

@@ -125,7 +125,7 @@ jobs:
         with:
           tool: wasm-bindgen@${{ steps.bindgen.outputs.version }}
 
-      # png-output is what umbruch's own release builds; gpu-output adds GpuViewer for the ?gpu preview
+      # png-output is what umbruch's own release builds; gpu-output adds GpuViewer for the preview
       - name: Build umbruch
         if: steps.deploy.outputs.run == 'true'
         env:
