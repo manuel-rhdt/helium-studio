@@ -1,7 +1,6 @@
 (() => {
   "use strict";
 
-  const STORAGE_KEY = "helium-studio:markdown";
   // Auto-compile starts this long after the last keystroke. It can be short because compiles never pile
   // up: one requested while another is running waits for it, and further requests merge into that one
   // (see compile), so a slow document is recompiled back to back while typing, never once per character.
@@ -13,14 +12,10 @@
 
   // ---------- persisted state ----------
 
-  function load() {
-    try {
-      return JSON.parse(localStorage.getItem(STORAGE_KEY)) || {};
-    } catch {
-      return {};
-    }
-  }
-  const saved = load();
+  const tabId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  const store = HeliumStorage.create(() => localStorage, tabId);
+  const stored = store.load();
+  const saved = { ...stored.prefs, ...stored.doc };
   const state = {
     name: saved.name || "Untitled Document",
     source: typeof saved.source === "string" ? saved.source : window.HELIUM_EXAMPLE,
@@ -36,20 +31,79 @@
     zoom: saved.zoom || "fit-width",
     scrollSync: saved.scrollSync ?? true, // the preview follows the editor (`?gpu` only)
   };
+  store.adopt(state);
+
   let saveTimer;
+  let saveProblem = null; // "conflict" | "unavailable"
+  let leaving = false; // the user chose to reload and drop this tab's copy
   function persist() {
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => {
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-      } catch {
-        /* storage unavailable: the session still works, it just isn't remembered */
-      }
-    }, 300);
+    saveTimer = setTimeout(save, 300);
   }
+  function save() {
+    clearTimeout(saveTimer);
+    store.savePrefs(state);
+    const result = store.saveDoc(state);
+    if (result.ok) showSaveProblem(store.isBehind() ? "conflict" : null);
+    else {
+      showSaveProblem(result.reason);
+      if (result.reason === "unavailable") saveTimer = setTimeout(save, 5000);
+    }
+  }
+  function showSaveProblem(problem) {
+    saveProblem = problem;
+    $("save-notice").hidden = !problem;
+    if (!problem) return;
+    const conflict = problem === "conflict";
+    $("save-message").textContent = conflict
+      ? "Another tab saved a newer version. This tab is not saving."
+      : "Not saved: the browser's storage cannot be written.";
+    $("save-reload").hidden = $("save-overwrite").hidden = !conflict;
+  }
+  function download(name, content, type = "text/plain") {
+    const url = URL.createObjectURL(new Blob([content], { type }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  const fileStem = () => (state.name || "document").replace(/[^\w.-]+/g, "_");
+  const exportFile = (name) => download(`${fileStem()}-${name}`, HeliumWorkspace.files(state)[name]);
+  $("save-download").onclick = () => exportFile("workspace.json");
+  $("save-reload").onclick = () => {
+    leaving = true;
+    location.reload();
+  };
+  $("save-overwrite").onclick = () => {
+    if (!confirm("Replace the newer version from the other tab with this tab's copy?")) return;
+    const result = store.saveDoc(state, { force: true });
+    showSaveProblem(result.ok ? null : result.reason);
+  };
+  // another tab wrote the document (this event never fires in the tab that wrote)
+  window.addEventListener("storage", (event) => {
+    if (event.key === HeliumStorage.DOC_KEY && store.isBehind()) showSaveProblem("conflict");
+  });
+  // what is still waiting for the timer; the revision check applies here too
+  window.addEventListener("pagehide", () => {
+    if (!leaving) save();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && !leaving) save();
+  });
+  window.addEventListener("beforeunload", (event) => {
+    if (leaving || !store.isDirty(state)) return;
+    save();
+    if (saveProblem) {
+      event.preventDefault();
+      event.returnValue = "";
+    }
+  });
 
   // Experimental: `?gpu` paints the preview with Vello GPU instead of pdf.js (see below).
   const GPU = new URLSearchParams(location.search).has("gpu");
+  $("gpu-badge").hidden = !GPU;
+  let latency = null; // `?latency`, see latency.js
 
   // ---------- editor ----------
 
@@ -587,6 +641,7 @@
       await new Promise((resolve) => setTimeout(resolve)); // let the status text paint before layout blocks
       const started = performance.now();
       gpuPages = viewer.load(html);
+      latency?.layout(started, performance.now());
       lastHtml = html;
       gpuSizes = Array.from({ length: gpuPages }, (_, i) => viewer.page_size(i)); // once here, not on every zoom step
       gpuDoc++;
@@ -1044,24 +1099,7 @@
       console.warn("scroll sync is off:", err);
       return [];
     }
-    const all = [];
-    for (const element of found) {
-      const first = element.fragments[0];
-      const last = element.fragments.at(-1);
-      if (!first) continue;
-      all.push({ line: Number(element.attributes["data-src-line"]), page: first.page, y: first.y });
-      all.push({ line: Number(element.attributes["data-src-end"]), page: last.page, y: last.y + last.height });
-    }
-    all.sort((a, b) => a.line - b.line || a.page - b.page || a.y - b.y);
-    // a point that is above the one before it (something that was put out of order) would turn the
-    // interpolation back on itself
-    const points = [];
-    for (const point of all) {
-      const before = points.at(-1);
-      if (before && (point.page < before.page || (point.page === before.page && point.y < before.y))) continue;
-      points.push(point);
-    }
-    return points;
+    return HeliumScrollMap.syncPoints(found);
   }
 
   // where a point is in the scrolled content of the preview, in pixels
@@ -1072,62 +1110,14 @@
     return slot.box.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop + point.y * slot.scale;
   }
 
-  // the place in the preview (a scroll position) of a line of the source, which may be fractional
-  function previewYOfLine(line) {
-    const points = syncPoints;
-    if (!points.length) return null;
-    let lo = 0;
-    let hi = points.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (points[mid].line <= line) lo = mid + 1;
-      else hi = mid;
-    }
-    if (lo === 0) {
-      // above the first block (front matter): from the top of the preview to it
-      const y = previewY(points[0]);
-      return y === null ? null : y * Math.max(0, line / (points[0].line || 1));
-    }
-    const a = points[lo - 1];
-    const b = points[lo];
-    const ya = previewY(a);
-    if (ya === null || !b || b.line === a.line) return ya;
-    const yb = previewY(b);
-    return yb === null ? ya : ya + ((line - a.line) / (b.line - a.line)) * (yb - ya);
-  }
-
-  // the line at the top of the editor, with the part of it that has scrolled out as a fraction
-  function editorTopLine(info) {
-    const line = editor.lineAtHeight(info.top, "local");
-    const top = editor.heightAtLine(line, "local");
-    const bottom = editor.heightAtLine(line + 1, "local");
-    return line + (bottom > top ? Math.min(1, Math.max(0, (info.top - top) / (bottom - top))) : 0);
-  }
-
-  // the line of the source at a scroll position of the preview (the other way round from previewYOfLine)
-  function lineAtPreviewY(y) {
-    const points = syncPoints;
-    if (!points.length) return null;
-    let lo = 0;
-    let hi = points.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      const at = previewY(points[mid]);
-      if (at === null) return null;
-      if (at <= y) lo = mid + 1;
-      else hi = mid;
-    }
-    if (lo === 0) {
-      const first = previewY(points[0]);
-      return first ? points[0].line * Math.max(0, y / first) : 0;
-    }
-    const a = points[lo - 1];
-    const b = points[lo];
-    if (!b) return a.line;
-    const ya = previewY(a);
-    const yb = previewY(b);
-    return yb > ya ? a.line + ((y - ya) / (yb - ya)) * (b.line - a.line) : a.line;
-  }
+  const previewYOfLine = (line) => HeliumScrollMap.yOfLine(syncPoints, line, previewY);
+  const lineAtPreviewY = (y) => HeliumScrollMap.lineAtY(syncPoints, y, previewY);
+  const editorTopLine = (info) =>
+    HeliumScrollMap.lineAtEditorHeight(
+      info.top,
+      (height) => editor.lineAtHeight(height, "local"),
+      (line) => editor.heightAtLine(line, "local"),
+    );
 
   // Puts the preview where `line` of the source is (by default the line at the top of the editor).
   function syncPreview(line = null) {
@@ -1173,19 +1163,13 @@
 
   // ---------- logs ----------
 
-  function parseLog(log) {
-    const entries = [];
-    for (const line of (log || "").split("\n")) {
-      const m = line.match(/^\[[^\]]*\b(ERROR|WARN)\b[^\]]*\]\s*(.*)$/);
-      if (m) entries.push({ level: m[1] === "ERROR" ? "error" : "warning", text: m[2] });
-    }
-    return entries;
-  }
-
   function showLogs(result) {
     const container = $("logs-entries");
     container.textContent = "";
-    const entries = parseLog(result.log);
+    const entries = HeliumLog.entries(result.log);
+    const missing = HeliumLog.missingCharacters(result.log);
+    $("font-notice").hidden = !missing.length;
+    $("font-notice").textContent = `No font for ${missing.slice(0, 8).join(", ")}${missing.length > 8 ? ` and ${missing.length - 8} more` : ""}`;
     if (!result.ok) entries.unshift({ level: "error", title: result.error || "Compile failed", text: result.log });
 
     const add = (level, title, details) => {
@@ -1219,6 +1203,11 @@
     $("logs").hidden = false;
   }
   $("logs-btn").onclick = () => ($("logs").hidden = !$("logs").hidden);
+  $("font-notice").onclick = () => {
+    $("font-notice").hidden = true;
+    if (narrow.matches) setLayout("pdf");
+    openLogs();
+  };
   $("logs-close").onclick = () => ($("logs").hidden = true);
 
   // ---------- toolbar actions ----------
@@ -1258,12 +1247,35 @@
       }
     }
     if (!lastPdf) return;
-    const url = URL.createObjectURL(new Blob([lastPdf], { type: "application/pdf" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${(state.name || "document").replace(/[^\w.-]+/g, "_")}.pdf`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    download(`${fileStem()}.pdf`, lastPdf, "application/pdf");
+  };
+
+  $("export-select").onchange = (event) => {
+    if (event.target.value) exportFile(event.target.value);
+    event.target.value = "";
+  };
+  $("import-btn").onclick = () => $("import-input").click();
+  $("import-input").onchange = async (event) => {
+    const list = [...event.target.files];
+    event.target.value = "";
+    if (!list.length) return;
+    try {
+      const changes = HeliumWorkspace.parse(await Promise.all(list.map(async (f) => ({ name: f.name, text: await f.text() }))));
+      if (!confirm(`Replace parts of the current document with ${list.map((f) => f.name).join(", ")}?`)) return;
+      if (changes.name !== undefined) {
+        $("project-name").value = state.name = changes.name;
+        document.title = `${state.name} - Helium Studio`;
+      }
+      if (templates.some((t) => t.id === changes.templateId)) templateSelect.value = state.templateId = changes.templateId;
+      if (changes.styleValues) state.styleValues = { ...changes.styleValues };
+      if (changes.template !== undefined) cssDoc.setValue(changes.template);
+      if (changes.source !== undefined) markdownDoc.setValue(changes.source);
+      panelKey = null;
+      buildStylePanel();
+      contentChanged();
+    } catch (err) {
+      alert(`Import failed: ${err.message}`);
+    }
   };
 
   $("project-name").value = state.name;
@@ -1480,30 +1492,7 @@
     { passive: false }
   );
 
-  // `?fps` shows how often the browser draws frames and delivers touch moves, to see what a device does
-  if (new URLSearchParams(location.search).has("fps")) {
-    const meter = Object.assign(document.createElement("div"), { className: "fps-meter" });
-    document.body.append(meter);
-    let frames = 0;
-    let moves = 0;
-    let worst = 0;
-    let last = performance.now();
-    let since = last;
-    const tick = (now) => {
-      frames++;
-      worst = Math.max(worst, now - last);
-      last = now;
-      if (now - since >= 500) {
-        const seconds = (now - since) / 1000;
-        meter.textContent = `${Math.round(frames / seconds)} frames/s · ${Math.round(moves / seconds)} touch moves/s · longest frame ${Math.round(worst)} ms`;
-        frames = moves = worst = 0;
-        since = now;
-      }
-      requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
-    document.addEventListener("touchmove", () => moves++, { passive: true, capture: true });
-  }
+  if (new URLSearchParams(location.search).has("latency")) latency = HeliumLatency.start($("editor-host"));
 
   // ---------- layout ----------
 
