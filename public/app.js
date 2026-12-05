@@ -1344,11 +1344,12 @@
     }
   }
 
-  async function setWorkspaceFiles(files, replace) {
+  async function setWorkspaceFiles(files, replace, check = () => {}) {
     const previous = state.assetEntries;
     const next = new Map(replace ? [] : workspaceAssets);
     for (const file of files) next.set(file.path, file);
     await assetStorage.put(files);
+    check();
     if (state.assetEntries !== previous) throw new Error("The workspace changed. Try adding or opening the files again.");
     workspaceAssets = next;
     state.assetEntries = [...next.values()].map(({ path, id }) => ({ path, id }));
@@ -1366,11 +1367,16 @@
   }).catch((error) => { $("workspace-file-status").textContent = `Workspace files could not be loaded. ${error.message}`; });
 
   $("add-workspace-files").onclick = () => $("workspace-file-input").click();
+  function lockFileImports(locked) {
+    $("add-workspace-files").disabled = locked;
+    $("download-web-images").disabled = locked;
+  }
+
   $("workspace-file-input").onchange = async (event) => {
     const files = [...event.target.files];
     event.target.value = "";
     if (!files.length) return;
-    $("add-workspace-files").disabled = true;
+    lockFileImports(true);
     try {
       await assetReady;
       const previous = state.assetEntries;
@@ -1386,7 +1392,49 @@
     } catch (error) {
       $("workspace-file-status").textContent = `Could not add workspace files. ${error.message}`;
     } finally {
-      $("add-workspace-files").disabled = false;
+      lockFileImports(false);
+    }
+  };
+
+  $("download-web-images").onclick = async () => {
+    lockFileImports(true);
+    const status = $("workspace-file-status");
+    try {
+      await assetReady;
+      const source = markdownDoc.getValue();
+      const entries = state.assetEntries;
+      const project = state.githubProject;
+      if ((entries?.length ?? 0) !== workspaceAssets.size) {
+        throw new Error("Reload your project from GitHub before changing its files.");
+      }
+      const references = HeliumMarkdown.webImages(source);
+      if (!references.length) {
+        status.textContent = "No web images found in the Markdown.";
+        return;
+      }
+      status.textContent = "Downloading web images…";
+      const { files, paths, failures } = await HeliumAssets.downloadWebImages(
+        references.map(({ href }) => href), [...workspaceAssets.keys()],
+      );
+      const check = () => {
+        if (markdownDoc.getValue() !== source || state.assetEntries !== entries || state.githubProject !== project) {
+          throw new Error("The workspace changed during the download. Try again.");
+        }
+      };
+      check();
+      if (files.length) {
+        await setWorkspaceFiles(files, false, check);
+        markdownDoc.setValue(HeliumMarkdown.rewriteImages(source, references, paths));
+      }
+      const reasons = [...new Set(failures.map(({ message }) => message))].join(" ");
+      status.textContent = [
+        `Saved ${files.length} of ${files.length + failures.length} web images to assets/.`,
+        failures.length ? `Original links were kept for ${failures.length} failed downloads. ${reasons}` : "",
+      ].filter(Boolean).join(" ");
+    } catch (error) {
+      status.textContent = `Could not localize web images. ${error.message}`;
+    } finally {
+      lockFileImports(false);
     }
   };
   $("import-btn").onclick = () => $("import-input").click();
