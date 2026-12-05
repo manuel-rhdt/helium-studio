@@ -1,8 +1,8 @@
 # Helium Studio
 
-An Overleaf-style editor: write Markdown with TeX math on the left, get a PDF on the right. Everything runs in
-the browser: the PDF is made by [umbruch](https://github.com/manuel-rhdt/umbruch) (Helium) compiled to
-WebAssembly, so there is no server-side code and no document leaves the machine.
+An Overleaf-style editor: write Markdown with TeX math on the left, get a PDF on the right.
+[umbruch](https://github.com/manuel-rhdt/umbruch) (Helium) runs in the browser as WebAssembly to make the PDF.
+By default, no document leaves the machine.
 
 - `public/` – the static site, no build step:
   - `markdown.js` – Markdown ([markdown-it](https://github.com/markdown-it/markdown-it)) with `$…$` and
@@ -83,9 +83,24 @@ use it with `UMBRUCH_PKG`). Loading them on demand is not implemented yet.
 
 ## Saving, export and import
 
-The document is kept in the browser's `localStorage` only. A tab does not overwrite a newer version that another
+The document is saved in the browser's `localStorage`. A tab does not overwrite a newer version that another
 tab saved: it says so and offers to download its copy, reload or overwrite. **Export** and **Import** below the
 sidebar save and read `main.md`, `style.css`, `settings.json` or everything in one `.json` file.
+
+### Optional GitHub backup
+
+The **Storage** tab is available on deployments configured with a GitHub App. **Commit** publishes the
+same workspace JSON as **Export → Everything** to the owner, repository, path, and branch you enter.
+For an existing file or a conflict, compare the remote and local copies and confirm the GitHub version
+before committing again. The token and the current destination are kept in the tab's session storage.
+
+1. Register a GitHub App with **Contents: Read and write** repository permission, set the exact callback
+   URL (for example `https://helium-studio.netlify.app/auth/callback`), and install it on the repositories
+   you want to use.
+2. Set `GITHUB_CLIENT_ID` in `public/app.js` to the public client ID. Leaving it empty hides Storage.
+3. Set `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, and `GITHUB_CALLBACK_URL` in the Netlify site environment
+   for Functions, then redeploy. The callback URL must match the registration. The exchange function
+   receives the authorization code and PKCE verifier. The document goes directly from the browser to GitHub.
 
 ## Style templates
 

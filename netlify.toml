@@ -2,8 +2,16 @@
   publish = "public"
   # public/umbruch/ (the WebAssembly renderer) is downloaded by scripts/fetch-umbruch.sh and the site
   # is deployed with the Netlify CLI (see .github/workflows/deploy.yml), so Netlify's own build has
-  # nothing to do. The site is static: there are no functions.
+  # nothing to do.
   command = ""
+
+[functions]
+  directory = "netlify/functions"
+
+[[redirects]]
+  from = "/auth/callback"
+  to = "/auth/callback.html"
+  status = 200
 
 # the renderer's directory is named after its content (scripts/version-umbruch.js)
 [[headers]]
