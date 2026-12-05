@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="referrer" content="no-referrer">
+  <title>Helium Studio · GitHub</title>
+</head>
+<body>
+  <p>Returning to Helium Studio…</p>
+  <script type="module">
+    import { callbackUrl } from "/github-auth.js";
+    try {
+      location.replace(callbackUrl(sessionStorage, location.origin, new URLSearchParams(location.search)));
+    } catch {
+      document.querySelector("p").textContent = "Could not restore the GitHub authorization session.";
+    }
+  </script>
+</body>
+</html>

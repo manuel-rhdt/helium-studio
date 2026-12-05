@@ -4,6 +4,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { pathToFileURL } = require("node:url");
 const zlib = require("node:zlib");
 
 const pkg = path.join(__dirname, "../public/umbruch");
@@ -12,7 +13,7 @@ const needsWasm = { skip: fs.existsSync(wasm) ? false : "public/umbruch is missi
 
 let loaded;
 function renderer() {
-  loaded ??= import(path.join(pkg, "umbruch_wasm.js")).then(async (module) => {
+  loaded ??= import(pathToFileURL(path.join(pkg, "umbruch_wasm.js")).href).then(async (module) => {
     await module.default({ module_or_path: fs.readFileSync(wasm) });
     return module.render;
   });

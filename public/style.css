@@ -296,6 +296,21 @@ svg {
   cursor: pointer;
 }
 .reset-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 12px 0; }
+.reset-row[data-compare-row][hidden] { display: none; }
+.github-comparison { margin: 12px; font-size: 13px; }
+.github-comparison textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 7em;
+  margin: 4px 0 8px;
+  color: var(--text);
+  background: var(--bg-input, var(--panel-bg));
+  border: 1px solid var(--panel-border);
+  border-radius: 4px;
+  resize: vertical;
+  white-space: pre;
+}
 .reset-btn {
   display: block;
   padding: 5px 10px;

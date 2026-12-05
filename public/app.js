@@ -5,6 +5,7 @@
   // up: one requested while another is running waits for it, and further requests merge into that one
   // (see compile), so a slow document is recompiled back to back while typing, never once per character.
   const AUTO_COMPILE_DELAY_MS = 30;
+  const GITHUB_CLIENT_ID = "Iv23lifEA6NXMB5ggULz";
   const $ = (id) => document.getElementById(id);
 
   pdfjsLib.GlobalWorkerOptions.workerSrc =
@@ -234,10 +235,11 @@
   }
 
   function setSideTab(tab) {
-    state.sideTab = tab;
+    if (tab !== "storage") state.sideTab = tab;
     for (const b of document.querySelectorAll("[data-side-tab]")) b.classList.toggle("active", b.dataset.sideTab === tab);
     $("style-panel").hidden = tab !== "style";
     $("outline-panel").hidden = tab !== "outline";
+    if ($("storage-panel")) $("storage-panel").hidden = tab !== "storage";
     persist();
   }
   for (const b of document.querySelectorAll("[data-side-tab]")) b.onclick = () => setSideTab(b.dataset.sideTab);
@@ -1591,4 +1593,17 @@
   setSideTab(state.sideTab);
   updateOutline();
   compile();
+  if (GITHUB_CLIENT_ID) {
+    import("./github-storage.js").then(({ mountGitHubStorage }) => mountGitHubStorage({
+      clientId: GITHUB_CLIENT_ID,
+      snapshot: () => HeliumWorkspace.serialize(state),
+      selectTab: setSideTab,
+      reveal() {
+        if (narrow.matches ? !workspace.classList.contains("drawer-open") : !state.showSidebar) {
+          $("toggle-sidebar").click();
+        }
+        setSideTab("storage");
+      },
+    }));
+  }
 })();
