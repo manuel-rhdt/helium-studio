@@ -92,7 +92,7 @@
           <button data-source="css" title="Edit the style sheet and its settings">CSS</button>
           <button data-source="html" title="Show the generated HTML">HTML</button>
         </div>
-        <span class="pane-hint" id="source-hint">Ctrl/⌘ + S to recompile</span>
+        <span class="pane-hint" id="source-hint"></span>
       </div>
       <div class="editor-host" id="editor-host"></div>
     </section>
@@ -103,20 +103,6 @@
 
     <section class="pdf-pane" id="pdf-pane">
       <div class="pane-header pdf-toolbar">
-        <div class="recompile-group">
-          <button class="recompile-btn" id="recompile">
-            <svg class="spin-icon" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5"/></svg>
-            <span id="recompile-label">Recompile</span>
-          </button>
-          <button class="recompile-caret" id="recompile-menu-btn" aria-haspopup="true" aria-label="Compile options">
-            <svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
-          </button>
-          <div class="dropdown" id="recompile-menu" hidden>
-            <div class="dropdown-title">Auto compile</div>
-            <button data-auto="on"><span class="check"></span>On</button>
-            <button data-auto="off"><span class="check"></span>Off</button>
-          </div>
-        </div>
         <button class="icon-btn logs-btn" id="logs-btn" title="Logs and output" aria-label="Logs and output">
           <svg viewBox="0 0 24 24"><path d="M4 5h16M4 10h16M4 15h10M4 20h7"/></svg>
           <span class="badge" id="logs-badge" hidden></span>
@@ -127,7 +113,7 @@
         <button class="icon-btn" id="sync-btn" title="Scroll the preview with the editor" aria-label="Scroll the preview with the editor" aria-pressed="true" hidden>
           <svg viewBox="0 0 24 24"><path d="M9 7H7a4 4 0 0 0 0 8h2M15 7h2a4 4 0 0 1 0 8h-2M8.5 11h7"/></svg>
         </button>
-        <span class="compile-status" id="compile-status"></span>
+        <span class="compile-status" id="compile-status" role="status"></span>
         <div class="zoom">
           <button class="icon-btn" id="zoom-out" aria-label="Zoom out">−</button>
           <select id="zoom-select" aria-label="Zoom">

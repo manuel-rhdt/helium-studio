@@ -452,60 +452,6 @@ svg {
 .pdf-toolbar { gap: 4px; }
 .pdf-toolbar .icon-btn:hover:not(:disabled) { background: var(--panel-border); }
 
-.recompile-group {
-  position: relative;
-  display: flex;
-  margin-right: 4px;
-}
-.recompile-btn, .recompile-caret {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  border: none;
-  background: var(--green);
-  color: #fff;
-  height: 30px;
-  font-weight: 700;
-}
-.recompile-btn { padding: 0 12px; border-radius: 4px 0 0 4px; }
-.recompile-caret { padding: 0 6px; border-radius: 0 4px 4px 0; border-left: 1px solid rgba(255, 255, 255, 0.25); }
-.recompile-btn:hover, .recompile-caret:hover { background: var(--green-dark); }
-.recompile-btn svg, .recompile-caret svg { width: 16px; height: 16px; }
-.compiling .spin-icon { animation: spin 0.9s linear infinite; }
-@keyframes spin { to { transform: rotate(360deg); } }
-
-.dropdown {
-  position: absolute;
-  top: 34px;
-  left: 0;
-  z-index: 20;
-  min-width: 160px;
-  padding: 4px 0;
-  background: var(--panel-bg);
-  border: 1px solid var(--panel-border);
-  border-radius: 4px;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
-}
-.dropdown-title {
-  padding: 6px 12px 4px;
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--muted);
-}
-.dropdown button {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  border: none;
-  background: none;
-  padding: 6px 12px;
-  text-align: left;
-}
-.dropdown button:hover { background: var(--pane-header-bg); }
-.dropdown .check { width: 14px; }
-.dropdown button.selected .check::before { content: "✓"; color: var(--green); font-weight: 700; }
-
 .logs-btn { position: relative; }
 .badge {
   position: absolute;
@@ -524,12 +470,28 @@ svg {
 .badge.warning { background: #c98a00; }
 
 .compile-status {
+  min-width: 0;
   font-size: 12px;
   color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.compile-status.compiling::before {
+  content: "";
+  display: inline-block;
+  width: 0.8em;
+  height: 0.8em;
+  margin-right: 0.5em;
+  vertical-align: -0.1em;
+  border: 1.5px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .compile-status.compiling::before { animation: spin 0.9s linear infinite; }
+}
+@keyframes spin { to { transform: rotate(360deg); } }
 
 .zoom {
   margin-left: auto;
@@ -652,14 +614,14 @@ svg {
 /* ---------- narrow screens: one pane at a time, the sidebar as a drawer ---------- */
 
 @media (max-width: 760px) {
-  .brand-name, .pane-hint, #reset-doc, .compile-status, #recompile-label, .zoom .icon-btn { display: none; }
+  .brand-name, .pane-hint, #reset-doc, .zoom .icon-btn { display: none; }
   .toolbar { gap: 6px; }
   .toolbar-left, .toolbar-right { flex: none; }
   .project-name { flex: 1 1 0; min-width: 0; }
   .layout-switch [data-layout="split"], .splitter { display: none; }
   .workspace[data-layout="split"] .editor-pane { flex: 1 1 0 !important; }
   .pdf-toolbar { overflow-x: auto; scrollbar-width: none; }
-  .pdf-toolbar > * { flex: none; }
+  .pdf-toolbar > :not(.compile-status) { flex: none; }
 
   /* the sidebar slides in over the editor, from the button that otherwise hides it */
   .side-panel,
@@ -690,11 +652,9 @@ svg {
 @media (pointer: coarse) {
   .icon-btn { min-width: 40px; height: 40px; }
   .toolbar { height: 52px; }
-  .recompile-btn, .recompile-caret { min-height: 40px; }
   .layout-switch button, .source-switch button, .side-tabs button { min-height: 38px; }
   input, select, textarea, .editor-host .CodeMirror { font-size: 16px; }
   .splitter { width: 14px; }
-  .dropdown { top: 44px; }
 }
 
 /* ---------- editor colours in dark mode ---------- */
