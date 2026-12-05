@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Downloads the WebAssembly build of umbruch into public/umbruch, which the page loads in a worker
-# (public/render-worker.js). Everything then runs in the browser: there is no server-side renderer.
+# (public/app.js). Everything then runs in the browser: there is no server-side renderer.
 #
 # The newest release is installed by default; set UMBRUCH_VERSION
 # (`UMBRUCH_VERSION=v0.5.4 scripts/fetch-umbruch.sh`) to pin one. To use a build of your own,
