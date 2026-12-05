@@ -41,7 +41,7 @@ JavaScript tooling already supports well, and does not have to match Pandoc exac
   second, native frontend is not planned: Temml (math) and citeproc-js (citations) exist only in JavaScript,
   so a native Markdown stage could not produce identical HTML.
 - **The reader stays markdown-it**, behind the `{ body_html, model }` boundary below. The pipeline's own
-  features (numbering, cross-references, citations, label extraction) are all "collect in document order,
+  features (cross-references, citations, label extraction) are all "collect in document order,
   then patch", which a flat token stream with core rules and a shared `env` handles without a tree. Moving
   to unified (mdast/hast) remains possible later without touching the other stages. The trigger is when two
   or more built-in transforms need parent or sibling context that the token stream makes awkward. Nothing in
@@ -87,7 +87,7 @@ Markdown + YAML front matter
   +-> front matter -> normalize -> model
   v
 block structure with source lines
-  |  structure pass: ids, labels, numbering, target index
+  |  structure pass: ids, labels, target index
   |  citation pass: citeproc-js in document order
   v
 { body_html, model }
@@ -103,12 +103,13 @@ PDF or preview
    variables (see "Front matter and templates"). The model holds document data and the template decides
    how to present it. Fields that contain Markdown are rendered by the same pipeline before they reach the
    template, and they take part in citation order, since the abstract precedes the body.
-2. **Structure pass.** Extract equation labels, assign ids, build the target index, and compute numbers.
-   These are core rules over the token stream. Figures and theorem blocks need no grouping, since the
-   container syntax already delimits them. Numbering lives in the pipeline, not in CSS counters, because HTML
-   export must show real text and, to my knowledge, no browser implements `target-counter()`. To verify.
-   Only page-dependent output (page numbers in a table of contents, running headers) is left to the layout
-   engine and exists only in the PDF. Source line ranges are preserved for diagnostics and scroll sync.
+2. **Structure pass.** Extract equation labels, assign ids and build the target index. These are core rules
+   over the token stream. Figures and theorem blocks need no grouping, since the container syntax already
+   delimits them. Numbers and the text of cross-references stay in CSS counters and `target-counter()`, so they
+   exist in the PDF; HTML export is not a focus for now (browsers do not implement `target-counter()`, to my
+   knowledge, so exported HTML shows no reference text). Moving the numbers into the pipeline later means
+   writing them as `data-number` attributes that the style sheets read with `attr()`, which changes every style
+   sheet that uses counters. Source line ranges are preserved for diagnostics and scroll sync.
 3. **Citations.** Format citations and the bibliography with citeproc-js in document order. Order follows the
    position of a reference, not the position of its footnote definition, because definitions may be placed at
    the end. The HTML that citeproc produces is inserted into the token stream as inline HTML. Unknown keys
@@ -212,10 +213,9 @@ are the plan, and the sections above say what each one means. The next unchecked
      byte for byte by `test/golden.test.js`; `node scripts/update-golden.js` rewrites it for a deliberate change
 2. **Structure pass and citations**
    - [x] `\label{eq:gauss}` inside display math becomes the equation's id, as `$$ … $$ {#eq-gauss}` does; the
-     first label names the equation and all are removed from the TeX (row labels in `aligned` wait for numbering)
+     first label names the equation and all are removed from the TeX (row labels in `aligned` are not supported)
    - [x] link-form cross-references: `[](#eq-gauss)` is the same reference as `@eq-gauss`; a link with text
      stays a link. (The text is still made by the style sheet until the next item moves it into the pipeline.)
-   - [ ] numbers computed in the pipeline, not by CSS counters, so HTML export shows them
    - [ ] bibliography from `.bib` or CSL JSON, citations `[@key, p. 3]`, citeproc-js in document order
    - [ ] the regression document gains citations, a bibliography and a link-form cross-reference
 3. [ ] **Worker and caching:** the whole pipeline runs in the worker; each stage is cached by input hash
@@ -233,7 +233,8 @@ are the plan, and the sections above say what each one means. The next unchecked
 
 ### Backlog beyond the three core needs
 
-Appendix numbering, lists of figures and tables, subfigures and SI units. TikZ and pgfplots have no
+Numbers computed in the pipeline (`data-number`) so that exported HTML shows them. Appendix numbering,
+lists of figures and tables, subfigures and SI units. TikZ and pgfplots have no
 equivalent; figures come in as SVG or PNG.
 
 ## How umbruch runs
