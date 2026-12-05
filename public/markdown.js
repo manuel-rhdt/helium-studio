@@ -10,13 +10,17 @@
 //   [text]{.smallcaps}          bracketed spans
 //   $$ x $$ {#eq-x}             a labelled equation: <div class="equation" id="eq-x">
 //   @thm-x                      a cross-reference to the element with that id (see xrefs below)
-//   text[^1] / [^1]: note       footnotes (as endnotes: helium has no footnote floats)
+//   text[^1] / [^1]: note       native paged-media footnotes
 //   Term\n: definition          definition lists
 //
 // Works in the browser (globals, exposed as `HeliumMarkdown`) and in Node (`require`), so it can be
 // unit-tested.
 (function (root, factory) {
   if (typeof module === "object" && module.exports) {
+    const codeMirror = require("codemirror/addon/runmode/runmode.node.js");
+    for (const mode of ["xml", "javascript", "css", "htmlmixed", "python", "shell", "clike"]) {
+      require(`codemirror/mode/${mode}/${mode}.js`);
+    }
     module.exports = factory(
       require("markdown-it"),
       require("temml"),
@@ -25,6 +29,7 @@
       require("markdown-it-container"),
       require("markdown-it-footnote"),
       require("markdown-it-deflist"),
+      codeMirror,
     );
   } else {
     root.HeliumMarkdown = factory(
@@ -35,9 +40,10 @@
       root.markdownitContainer,
       root.markdownitFootnote,
       root.markdownitDeflist,
+      root.CodeMirror,
     );
   }
-})(typeof self !== "undefined" ? self : this, function (markdownit, temml, yaml, attrsPlugin, containerPlugin, footnotePlugin, deflistPlugin) {
+})(typeof self !== "undefined" ? self : this, function (markdownit, temml, yaml, attrsPlugin, containerPlugin, footnotePlugin, deflistPlugin, codeMirror) {
   "use strict";
 
   const DOLLAR = 0x24;
@@ -131,10 +137,11 @@
     md.inline.ruler.after("escape", "math_inline", mathInline);
     md.block.ruler.before("fence", "math_block", mathBlock, { alt: ["paragraph", "reference", "blockquote", "list"] });
     md.renderer.rules.math_inline = (tokens, index) => renderMath(tokens[index].content, tokens[index].meta.display);
-    md.renderer.rules.math_block = (tokens, index) => {
+    md.renderer.rules.math_block = (tokens, index, options, env) => {
       const math = renderMath(tokens[index].content, true);
       const id = tokens[index].meta?.id;
-      return id ? `<div class="equation" id="${escapeHtml(id)}">${math}</div>\n` : `${math}\n`;
+      const tag = env.inFootnote ? "span" : "div";
+      return id ? `<${tag} class="equation" id="${escapeHtml(id)}">${math}</${tag}>\n` : `${math}\n`;
     };
   }
 
@@ -153,12 +160,42 @@
   const escapeHtml = (text) =>
     text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-  function codeBlock(code) {
-    const lines = code.replace(/\n$/, "").split("\n").map((line) => {
-      const html = escapeHtml(line.replace(/\t/g, "    ")).replace(/^ +| {2,}/g, (run) => "&#160;".repeat(run.length));
-      return `<div>${html || "&#160;"}</div>`;
+  const codeModes = new Map([
+    ["js", "javascript"], ["javascript", "javascript"], ["jsx", "text/jsx"],
+    ["ts", "text/typescript"], ["typescript", "text/typescript"], ["tsx", "text/typescript-jsx"],
+    ["json", "application/json"], ["html", "htmlmixed"], ["xml", "xml"], ["css", "css"],
+    ["py", "python"], ["python", "python"], ["sh", "shell"], ["bash", "shell"], ["shell", "shell"],
+    ["c", "text/x-csrc"], ["cpp", "text/x-c++src"], ["c++", "text/x-c++src"], ["java", "text/x-java"],
+  ]);
+
+  function codeText(text, line, column) {
+    return text.replace(/ +|[^ ]+/g, (part, offset) => {
+      const start = column + offset;
+      if (part[0] !== " ") return escapeHtml(part);
+      return start === 0 || part.length > 1 || line[start - 1] === " " || line[start + 1] === " "
+        ? "&#160;".repeat(part.length) : part;
     });
-    return `<div class="codeblock">${lines.join("")}</div>\n`;
+  }
+
+  function codeBlock(code, info, inFootnote) {
+    const label = info.trim().split(/\s+/, 1)[0].toLowerCase();
+    const language = /^[\w+-]+$/.test(label) ? label : "";
+    const mode = codeModes.get(language);
+    const text = code.replace(/\n$/, "").replace(/\t/g, "    ");
+    const lines = text.split("\n");
+    const colored = Array.from({ length: lines.length }, () => "");
+    if (mode && codeMirror?.runMode) {
+      codeMirror.runMode(text, mode, (part, style, row, column) => {
+        if (row === undefined) return; // the line separator
+        const html = codeText(part, lines[row], column);
+        const classes = style?.match(/[\w-]+/g)?.map((name) => `syntax-${name}`).join(" ");
+        colored[row] += classes ? `<span class="${classes}">${html}</span>` : html;
+      });
+    }
+    const tag = inFootnote ? "span" : "div";
+    const rowClass = inFootnote ? ' class="footnote-block"' : "";
+    const rows = lines.map((line, i) => `<${tag}${rowClass}>${colored[i] || codeText(line, line, 0) || "&#160;"}</${tag}>`);
+    return `<${tag} class="codeblock${language ? ` language-${language}` : ""}${inFootnote ? " footnote-block" : ""}">${rows.join("")}</${tag}>\n`;
   }
 
   // ---------- Pandoc extensions ----------
@@ -264,8 +301,19 @@
 
   const md = markdownit({ html: true, linkify: true, typographer: true });
   md.use(mathPlugin);
-  md.renderer.rules.fence = (tokens, index) => codeBlock(tokens[index].content);
-  md.renderer.rules.code_block = (tokens, index) => codeBlock(tokens[index].content);
+  const renderImage = md.renderer.rules.image;
+  md.renderer.rules.image = (tokens, index, options, env, self) => {
+    const token = tokens[index];
+    const src = env.resolveImage?.(token.attrGet("src"));
+    if (src) token.attrSet("src", src);
+    return renderImage(tokens, index, options, env, self);
+  };
+  md.renderer.rules.fence = (tokens, index, options, env) => {
+    const token = tokens[index];
+    const languageClass = token.attrGet("class")?.split(/\s+/).find((name) => codeModes.has(name));
+    return codeBlock(token.content, token.info.trim() || languageClass || "", env.inFootnote);
+  };
+  md.renderer.rules.code_block = (tokens, index, options, env) => codeBlock(tokens[index].content, "", env.inFootnote);
 
   md.use(containerPlugin, "div", {
     marker: ":",
@@ -277,10 +325,11 @@
         if (id) token.attrSet("id", id);
         if (classes.length) token.attrSet("class", classes.join(" "));
         for (const [name, value] of attrs) token.attrSet(name, value);
-        token.tag = "div";
+        token.tag = env.inFootnote ? "span" : "div";
+        if (env.inFootnote) token.attrJoin("class", "footnote-block");
         return `${self.renderToken(tokens, index, options)}`;
       }
-      return "</div>\n";
+      return env.inFootnote ? "</span>\n" : "</div>\n";
     },
   });
   md.core.ruler.push("div_heads", divHeads);
@@ -323,15 +372,49 @@
     return `<a class="${classes.join(" ")}" href="#${escapeHtml(id)}"><span class="xref-id">${escapeHtml(id)}</span></a>`;
   };
 
-  // Footnotes for print: a plain number as the mark, and no link back from the note.
+  // Keep the plugin's Markdown parsing and move its collected bodies to their first call.
+  // Span-based blocks keep the surrounding paragraph valid HTML when a note contains paragraphs or lists.
+  md.core.ruler.push("native_footnotes", (state) => {
+    const start = state.tokens.findIndex((token) => token.type === "footnote_block_open");
+    if (start < 0) return;
+    const tail = state.tokens.splice(start);
+    const notes = new Map();
+    for (let i = 1; i < tail.length - 1; i++) {
+      if (tail[i].type !== "footnote_open") continue;
+      const id = tail[i].meta.id;
+      const body = [];
+      while (++i < tail.length && tail[i].type !== "footnote_close") {
+        if (tail[i].type !== "footnote_anchor") body.push(tail[i]);
+      }
+      if (body.length === 3 && body[0].type === "paragraph_open" && body[1].type === "inline") {
+        notes.set(id, [body[1]]);
+        continue;
+      }
+      for (const token of body) {
+        if (token.type === "hr") {
+          token.type = "html_block";
+          token.content = '<span class="footnote-block footnote-hr"></span>';
+        } else if (token.block && token.tag && token.nesting) {
+          if (token.nesting === 1) token.attrJoin("class", `footnote-block footnote-${token.tag}`);
+          token.tag = "span";
+        }
+      }
+      notes.set(id, body);
+    }
+    state.env.nativeFootnotes = notes;
+  });
+
   md.renderer.rules.footnote_ref = (tokens, index, options, env, self) => {
-    const id = self.rules.footnote_anchor_name(tokens, index, options, env, self);
-    const n = tokens[index].meta.id + 1;
-    const sub = tokens[index].meta.subId > 0 ? `:${tokens[index].meta.subId}` : "";
-    return `<sup class="footnote-ref"><a href="#fn${id}" id="fnref${id}${sub}">${n}</a></sup>`;
+    const { id, subId = 0 } = tokens[index].meta;
+    const number = id + 1;
+    const note = env.nativeFootnotes?.get(id);
+    if (!note) {
+      return `<sup class="footnote-ref"><a href="#fn${number}" id="fnref${number}:${subId}">${number}</a></sup>`;
+    }
+    env.nativeFootnotes.delete(id);
+    const body = self.render(note, options, { ...env, inFootnote: true }).trim();
+    return `<span class="footnote" id="fn${number}" role="doc-footnote" data-footnote-number="${number}">${body}</span>`;
   };
-  md.renderer.rules.footnote_anchor = () => "";
-  md.renderer.rules.footnote_block_open = () => '<section class="footnotes">\n<ol class="footnotes-list">\n';
 
   // ---------- front matter ----------
 
@@ -400,7 +483,7 @@
   // `options.sourceLines` marks the blocks with the lines they came from (see `source_lines`).
   function renderDocument(source, options = {}) {
     const { meta, body, errors } = splitFrontMatter(source);
-    const env = { sourceLines: Boolean(options.sourceLines) };
+    const env = { sourceLines: Boolean(options.sourceLines), resolveImage: options.resolveImage };
     const main = md.render(body, env);
     // the header is rendered after the text, so that it can refer to it (e.g. "see @tbl-results")
     const html = `${renderHeader(meta, { knownIds: env.ids })}<main>\n${main}</main>\n`;

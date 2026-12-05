@@ -10,8 +10,13 @@
 
   const settings = (doc) => ({ name: doc.name, templateId: doc.templateId, styleValues: doc.styleValues });
 
-  function serialize(doc) {
-    return JSON.stringify({ format: FORMAT, version: 1, ...settings(doc), source: doc.source, template: doc.template }, null, 2);
+  function serialize(doc, assets) {
+    const attached = assets?.map(({ path, contents }) => ({ path, contents }))
+      .sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+    return JSON.stringify({
+      format: FORMAT, version: 1, ...settings(doc), source: doc.source, template: doc.template,
+      ...(attached && { assets: attached }),
+    }, null, 2);
   }
 
   const files = (doc) => ({
@@ -39,6 +44,13 @@
         }
         for (const key of ["name", "templateId", "source", "template"]) if (typeof data[key] === "string") changes[key] = data[key];
         if (isObject(data.styleValues)) changes.styleValues = data.styleValues;
+        if (data.format === FORMAT && data.assets !== undefined) {
+          if (!Array.isArray(data.assets) || data.assets.some((file) =>
+            !isObject(file) || typeof file.path !== "string" || typeof file.contents !== "string")) {
+            throw new Error(`${name} has invalid workspace files`);
+          }
+          changes.assets = data.assets;
+        }
       } else throw new Error(`${name}: only .md, .css and .json files can be imported`);
     }
     return changes;

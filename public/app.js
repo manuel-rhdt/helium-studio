@@ -29,12 +29,16 @@
     layout: saved.layout || "split",
     editorWidth: saved.editorWidth || null,
     showSidebar: saved.showSidebar ?? true,
-    sideTab: saved.sideTab === "outline" ? "outline" : "style",
+    sideTab: ["outline", "files"].includes(saved.sideTab) ? saved.sideTab : "style",
     zoom: saved.zoom || "fit-width",
     scrollSync: saved.scrollSync ?? true, // the preview follows the editor (`?gpu` only)
     ...(saved.githubProject && { githubProject: saved.githubProject }),
+    ...(Array.isArray(saved.assetEntries) && { assetEntries: saved.assetEntries }),
   };
   store.adopt(state);
+  const assetStorage = HeliumAssets.create(window.indexedDB);
+  let workspaceAssets = new Map();
+  let assetReady;
 
   let saveTimer;
   let saveProblem = null; // "conflict" | "unavailable"
@@ -79,7 +83,25 @@
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   const fileStem = () => (state.name || "document").replace(/[^\w.-]+/g, "_");
-  const exportFile = (name) => download(`${fileStem()}-${name}`, HeliumWorkspace.files(state)[name]);
+  const stylesheetName = () => `${fileStem()}-document.css`;
+  async function exportFile(name) {
+    try {
+      if (name === "document.html" || name === "document.css") {
+        await assetReady;
+        const href = stylesheetName();
+        const { html, css } = buildOutput(href);
+        if (name === "document.html") download(`${fileStem()}-${name}`, html, "text/html;charset=utf-8");
+        else download(href, (await HeliumFonts.embedStylesheet(css)).css, "text/css;charset=utf-8");
+        return;
+      }
+      const contents = name === "workspace.json"
+        ? HeliumWorkspace.serialize(state, await assetStorage.get(state.assetEntries ?? []))
+        : HeliumWorkspace.files(state)[name];
+      download(`${fileStem()}-${name}`, contents);
+    } catch (error) {
+      alert(`Export failed. ${error.message}`);
+    }
+  }
   $("save-download").onclick = () => exportFile("workspace.json");
   $("save-reload").onclick = () => {
     leaving = true;
@@ -155,18 +177,20 @@
 
   // The complete HTML document that is sent to helium.
   // also returns the problems of the Markdown (front matter that is not valid YAML) for the log
-  let markdownErrors = [];
-  function buildHtml() {
-    const { html, meta, errors } = HeliumMarkdown.renderDocument(markdownDoc.getValue(), { sourceLines: GPU });
-    markdownErrors = errors;
+  function buildOutput(stylesheetHref) {
+    const { html, meta, errors } = HeliumMarkdown.renderDocument(markdownDoc.getValue(), {
+      sourceLines: GPU,
+      resolveImage: (src) => HeliumAssets.imageUrl(src, workspaceAssets),
+    });
     const lang = typeof meta.lang === "string" && /^[A-Za-z]{2,3}(-[A-Za-z0-9]+)*$/.test(meta.lang) ? meta.lang : "en";
-    return HeliumStyles.buildDocument(html, state.template, state.styleValues, documentTitle(meta), lang);
+    const output = HeliumStyles.documentParts(html, state.template, state.styleValues, documentTitle(meta), lang, stylesheetHref);
+    return { ...output, errors };
   }
 
   function refreshHtmlView() {
     if (sourceView !== "html") return;
     const scroll = editor.getScrollInfo();
-    htmlDoc.setValue(buildHtml());
+    htmlDoc.setValue(buildOutput(stylesheetName()).html);
     editor.scrollTo(scroll.left, scroll.top);
   }
 
@@ -202,7 +226,7 @@
     const isHtml = view === "html";
     $("source-tab").textContent = { markdown: "main.md", css: "style.css", html: "document.html" }[view];
     $("source-hint").textContent = isHtml
-      ? "Generated from your Markdown and Style · read-only"
+      ? "Export the HTML and its stylesheet from the sidebar"
       : view === "css"
         ? "@settings comments define the Style sidebar"
         : state.githubProject ? "Ctrl/⌘ + S to save" : "Ctrl/⌘ + S to recompile";
@@ -249,6 +273,7 @@
     for (const b of document.querySelectorAll("[data-side-tab]")) b.classList.toggle("active", b.dataset.sideTab === tab);
     $("style-panel").hidden = tab !== "style";
     $("outline-panel").hidden = tab !== "outline";
+    $("files-panel").hidden = tab !== "files";
     persist();
   }
   for (const b of document.querySelectorAll("[data-side-tab]")) b.onclick = () => setSideTab(b.dataset.sideTab);
@@ -682,8 +707,10 @@
       }, BUSY_DELAY_MS);
     }
 
+    await assetReady;
     // Google Fonts that the style names are fetched (once, then cached) and embedded for the renderer
-    const fonts = await HeliumFonts.embed(buildHtml());
+    const { html, errors: markdownErrors } = buildOutput();
+    const fonts = await HeliumFonts.embed(html);
     const result = GPU ? await renderOnGpu(fonts.html) : await renderInWorker(fonts.html);
     if (markdownErrors.length || fonts.warnings.length) {
       result.log = [...markdownErrors.map((e) => `[WARN markdown] ${e}`), ...fonts.warnings, result.log]
@@ -1278,6 +1305,90 @@
     buildStylePanel();
     contentChanged();
   }
+
+  function showWorkspaceFiles() {
+    const list = $("workspace-file-list");
+    list.replaceChildren();
+    $("workspace-file-status").textContent = workspaceAssets.size ? "" : "No workspace files.";
+    for (const [path, file] of workspaceAssets) {
+      const item = document.createElement("li");
+      const name = document.createElement("code");
+      name.textContent = path;
+      const actions = document.createElement("div");
+      actions.className = "reset-row";
+      const action = (label, handler) => {
+        const button = document.createElement("button");
+        button.className = "reset-btn";
+        button.type = "button";
+        button.textContent = label;
+        button.setAttribute("aria-label", `${label} ${path}`);
+        button.onclick = handler;
+        actions.append(button);
+      };
+      action("Insert", () => {
+        const label = path.split("/").pop().replace(/[\\\[\]]/g, "\\$&");
+        setSourceView("markdown");
+        editor.replaceSelection(`${HeliumAssets.imageType(path) ? "!" : ""}[${label}](${HeliumAssets.href(path)})`);
+        editor.focus();
+      });
+      action("Download", () => download(path.split("/").pop(), HeliumAssets.decode(file.contents), "application/octet-stream"));
+      action("Remove", () => {
+        if (!confirm(`Remove ${path} from the workspace?`)) return;
+        workspaceAssets.delete(path);
+        state.assetEntries = state.assetEntries.filter((entry) => entry.path !== path);
+        showWorkspaceFiles();
+        contentChanged();
+      });
+      item.append(name, actions);
+      list.append(item);
+    }
+  }
+
+  async function setWorkspaceFiles(files, replace) {
+    const previous = state.assetEntries;
+    const next = new Map(replace ? [] : workspaceAssets);
+    for (const file of files) next.set(file.path, file);
+    await assetStorage.put(files);
+    if (state.assetEntries !== previous) throw new Error("The workspace changed. Try adding or opening the files again.");
+    workspaceAssets = next;
+    state.assetEntries = [...next.values()].map(({ path, id }) => ({ path, id }));
+    showWorkspaceFiles();
+    contentChanged();
+  }
+
+  const prepareFiles = (files) => Promise.all(files.map(({ path, contents }) =>
+    HeliumAssets.asset(path, HeliumAssets.decode(contents))));
+
+  assetReady = assetStorage.get(state.assetEntries ?? []).then((files) => {
+    workspaceAssets = new Map(files.map((file) => [file.path, file]));
+    showWorkspaceFiles();
+    refreshHtmlView();
+  }).catch((error) => { $("workspace-file-status").textContent = `Workspace files could not be loaded. ${error.message}`; });
+
+  $("add-workspace-files").onclick = () => $("workspace-file-input").click();
+  $("workspace-file-input").onchange = async (event) => {
+    const files = [...event.target.files];
+    event.target.value = "";
+    if (!files.length) return;
+    $("add-workspace-files").disabled = true;
+    try {
+      await assetReady;
+      const previous = state.assetEntries;
+      const incoming = await Promise.all(files.map(async (file) =>
+        HeliumAssets.asset(`assets/${file.name}`, new Uint8Array(await file.arrayBuffer()))));
+      if (state.assetEntries !== previous) throw new Error("The workspace changed. Try adding the files again.");
+      const existing = new Set((previous ?? []).map(({ path }) => path));
+      const replaced = incoming.filter(({ path }) => existing.has(path)).map(({ path }) => path);
+      if (replaced.length && !confirm(`Replace these workspace files?\n${replaced.join("\n")}`)) return;
+      // Check the previous references so a failed cache read cannot discard unopened files.
+      if (existing.size !== workspaceAssets.size) throw new Error("Reload your project from GitHub before changing its files.");
+      await setWorkspaceFiles(incoming, false);
+    } catch (error) {
+      $("workspace-file-status").textContent = `Could not add workspace files. ${error.message}`;
+    } finally {
+      $("add-workspace-files").disabled = false;
+    }
+  };
   $("import-btn").onclick = () => $("import-input").click();
   $("import-input").onchange = async (event) => {
     const list = [...event.target.files];
@@ -1286,6 +1397,10 @@
     try {
       const changes = HeliumWorkspace.parse(await Promise.all(list.map(async (f) => ({ name: f.name, text: await f.text() }))));
       if (!confirm(`Replace parts of the current document with ${list.map((f) => f.name).join(", ")}?`)) return;
+      if (changes.assets) {
+        await assetReady;
+        await setWorkspaceFiles(await prepareFiles(changes.assets), true);
+      }
       applyWorkspace(changes);
     } catch (err) {
       alert(`Import failed: ${err.message}`);
@@ -1296,6 +1411,7 @@
   $("project-name").oninput = (e) => {
     state.name = e.target.value;
     document.title = `${state.name} - Helium Studio`;
+    refreshHtmlView();
     persist();
   };
   document.title = `${state.name} - Helium Studio`;
@@ -1609,7 +1725,8 @@
     import("./github-storage.js").then(({ mountGitHubStorage }) => {
       githubStorage = mountGitHubStorage({
         clientId: GITHUB_CLIENT_ID,
-        snapshot: () => HeliumWorkspace.files(state),
+        snapshot: () => ({ ...HeliumWorkspace.files(state), assetEntries: state.assetEntries }),
+        readAssets: (entries) => assetStorage.get(entries),
         onSave: saveEditor,
         getProject: () => state.githubProject,
         setProject(project) {
@@ -1617,16 +1734,20 @@
           if (sourceView === "markdown") $("source-hint").textContent = project ? "Ctrl/⌘ + S to save" : "Ctrl/⌘ + S to recompile";
           save();
         },
-        replaceDocument(files, name) {
+        async replaceDocument(files, name, assets) {
+          await assetReady;
           const next = {
             name, source: "", template: window.HELIUM_DEFAULT_TEMPLATE,
             templateId: "default", styleValues: {}, ...HeliumWorkspace.parse(files),
           };
+          const nextAssets = next.assets && !assets.length ? next.assets : assets;
           const untouched = !state.githubProject && state.name === "Untitled Document" &&
             state.source === window.HELIUM_EXAMPLE && state.template === window.HELIUM_DEFAULT_TEMPLATE &&
-            !Object.keys(state.styleValues).length;
-          if (HeliumWorkspace.serialize(next) === HeliumWorkspace.serialize(state)) return true;
+            !Object.keys(state.styleValues).length && !state.assetEntries?.length;
+          if ((state.assetEntries?.length ?? 0) === workspaceAssets.size &&
+              HeliumWorkspace.serialize(next, nextAssets) === HeliumWorkspace.serialize(state, [...workspaceAssets.values()])) return true;
           if (!untouched && !confirm("Open the GitHub project and replace the current editor contents?")) return false;
+          await setWorkspaceFiles(await prepareFiles(nextAssets), true);
           applyWorkspace(next);
           compile();
           return true;

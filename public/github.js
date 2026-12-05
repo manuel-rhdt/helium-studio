@@ -76,9 +76,24 @@ export async function writeFile({ token, owner, repo, path, branch, text, sha, m
 }
 
 export async function listFiles({ token, owner, repo, dir, branch }) {
-  const data = await request(contentsUrl(owner, repo, dir, branch), token);
-  if (!Array.isArray(data)) throw failure(200, "GitHub did not return a directory listing");
+  const data = await listDirectory({ token, owner, repo, dir, branch });
   return data.filter(({ type }) => type === "file").map(({ name, path, sha }) => ({ name, path, sha }));
+}
+
+export async function listDirectory({ token, owner, repo, dir, branch }) {
+  const data = await request(contentsUrl(owner, repo, dir, branch), token);
+  if (!Array.isArray(data)) throw failure(200, `${dir || "Repository root"} is not a directory on GitHub`);
+  // The Contents API caps directory listings at 1,000 entries. Refuse an incomplete snapshot.
+  if (data.length >= 1000) throw failure(200, `Too many files in ${dir || "the repository root"} to list safely`);
+  return data;
+}
+
+export async function readBlob({ token, owner, repo, sha }) {
+  const data = await request(`${api}${repoPath({ owner, repo })}/git/blobs/${encodeURIComponent(sha)}`, token);
+  if (data?.encoding !== "base64" || typeof data.content !== "string") {
+    throw failure(200, "GitHub did not return an encoded file");
+  }
+  return data.content.replace(/\s/g, "");
 }
 
 async function pages(path, token, key) {
@@ -116,7 +131,7 @@ export async function readHead({ token, branch, ...target }) {
   return data.commit.sha;
 }
 
-export async function commitFiles({ token, owner, repo, branch, head, files, message }) {
+export async function commitFiles({ token, owner, repo, branch, head, files, deletions = [], message }) {
   const query = `mutation ($input: CreateCommitOnBranchInput!) {
     createCommitOnBranch(input: $input) { commit { oid url } }
   }`;
@@ -124,7 +139,10 @@ export async function commitFiles({ token, owner, repo, branch, head, files, mes
     branch: { repositoryNameWithOwner: `${owner}/${repo}`, branchName: branch },
     expectedHeadOid: head,
     message: { headline: message },
-    fileChanges: { additions: files.map(({ path, text }) => ({ path, contents: encodeText(text) })) },
+    fileChanges: {
+      additions: files.map(({ path, text, base64 }) => ({ path, contents: base64 ?? encodeText(text) })),
+      ...(deletions.length && { deletions: deletions.map((path) => ({ path })) }),
+    },
   };
   const data = await request(`${api}/graphql`, token, { query, variables: { input } }, "POST");
   const error = data?.errors?.[0];

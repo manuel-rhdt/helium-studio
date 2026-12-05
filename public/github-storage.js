@@ -1,13 +1,13 @@
 import { listBranches, listRepositories } from "./github.js";
 import { authorize, clearToken, discardAuthorization, exchange, takeAuthorization, tokenRecord } from "./github-auth.js";
-import { openProject, projectFiles, projectTarget, saveProject } from "./github-project.js";
+import { downloadAssets, openProject, projectFiles, projectTarget, saveProject } from "./github-project.js";
 
 const callbackPrefix = "#github-callback?";
 const repositoryName = ({ owner, repo }) => `${owner}/${repo}`;
 const projectName = (target) => `${repositoryName(target)} · ${target.branch}${target.dir ? ` · ${target.dir}` : ""}`;
 const projectUrl = (target, head) => `https://github.com/${encodeURIComponent(target.owner)}/${encodeURIComponent(target.repo)}/commit/${encodeURIComponent(head)}`;
 
-export function mountGitHubStorage({ clientId, snapshot, onSave, getProject, setProject, replaceDocument }) {
+export function mountGitHubStorage({ clientId, snapshot, readAssets, onSave, getProject, setProject, replaceDocument }) {
   const bar = document.createElement("div");
   bar.className = "github-project-bar";
   bar.innerHTML = `
@@ -131,7 +131,7 @@ export function mountGitHubStorage({ clientId, snapshot, onSave, getProject, set
         }
       } else if (error.reason === "conflict") {
         conflictButton.hidden = false;
-        say("GitHub has newer changes. Your local draft is still in the editor.");
+        say(`${error.message}. Your local draft is still in the editor.`);
       } else {
         say(`GitHub error. ${error.message}`);
       }
@@ -201,19 +201,27 @@ export function mountGitHubStorage({ clientId, snapshot, onSave, getProject, set
     const selected = target();
     say("Opening GitHub project…");
     const data = await openProject(selected, access);
-    if (useCurrent && data.files.length) throw new Error("This location already contains a project. Choose Open project.");
-    if (!useCurrent && !data.files.length) throw new Error("No project files found. Choose Use current document to start a project here.");
-    if (!useCurrent && !replaceDocument(data.files, selected.repo)) {
+    if (useCurrent && (data.files.length || data.assets.length)) {
+      throw new Error("This location already contains project files. Choose Open project or select an empty folder.");
+    }
+    if (!useCurrent && !data.files.length && !data.assets.length) {
+      throw new Error("No project files found. Choose Use current document to start a project here.");
+    }
+    if (!useCurrent && !await loadFromGitHub(selected, access, data)) {
       showProject(getProject());
       return;
     }
-    bind({ target: selected, head: data.head }, useCurrent ? "Linked" : "Opened");
+    bind({ target: selected, head: data.head, assets: data.assets }, useCurrent ? "Linked" : "Opened");
+  }
+
+  async function loadFromGitHub(target, access, data) {
+    return replaceDocument(data.files, target.repo, await downloadAssets(target, access, data.assets));
   }
 
   async function write(access, project, files) {
     say("Saving to GitHub…");
-    const result = await saveProject(project, access, files);
-    setProject({ target: project.target, head: result.head });
+    const result = await saveProject(project, access, files, await readAssets(files.assetEntries ?? []));
+    setProject({ target: project.target, head: result.head, assets: result.assets });
     conflictButton.hidden = true;
     if (result.commit) say(`Saved ${projectName(project.target)} · commit`, result.commit);
     else showProject(getProject(), "Up to date");
@@ -224,6 +232,7 @@ export function mountGitHubStorage({ clientId, snapshot, onSave, getProject, set
     if (!files) {
       const current = snapshot();
       files = Object.fromEntries(projectFiles.map((name) => [name, current[name]]));
+      files.assetEntries = current.assetEntries ?? [];
     }
     if (saving) {
       queued = files;
@@ -241,27 +250,38 @@ export function mountGitHubStorage({ clientId, snapshot, onSave, getProject, set
   }
 
   async function compare(access) {
-    const { target: selected } = getProject();
+    const project = getProject();
+    const { target: selected } = project;
     const data = await openProject(selected, access);
     const filenames = field("compare-file");
     const names = new Set([...projectFiles, ...data.files.map(({ name }) => name)]);
-    filenames.replaceChildren(...[...names].map((name) => new Option(name, name)));
+    filenames.replaceChildren(...[...names].map((name) => new Option(name, name)), new Option("Workspace files", "assets/"));
+    const localAssets = await readAssets(snapshot().assetEntries ?? []);
     filenames.onchange = () => {
       const name = filenames.value;
+      if (name === "assets/") {
+        const describe = (assets) => assets.map(({ path, sha }) => `${path}  ${sha.slice(0, 7)}`).join("\n") || "No workspace files.";
+        field("remote").value = describe(data.assets);
+        field("local").value = describe(localAssets);
+        return;
+      }
       field("remote").value = data.files.find((file) => file.name === name)?.text ?? "File missing on GitHub.";
       field("local").value = snapshot()[name] ?? "File missing in editor.";
     };
     filenames.onchange();
-    control("load-latest").onclick = () => run(() => {
-      if (!data.files.length) {
+    control("load-latest").onclick = () => run(async (freshAccess) => {
+      if (!data.files.length && !data.assets.length) {
         control("dialog-status").textContent = "GitHub no longer has project files at this location.";
         return;
       }
-      if (replaceDocument(data.files, selected.repo)) bind({ target: selected, head: data.head }, "Opened");
+      if (await loadFromGitHub(selected, freshAccess, data)) {
+        bind({ target: selected, head: data.head, assets: data.assets }, "Opened");
+      }
     });
     control("keep").onclick = () => {
       if (confirm("Keep the local draft? The next Save can replace the GitHub version you reviewed.")) {
-        bind({ target: selected, head: data.head }, "Ready to save");
+        const known = new Set([...(project.assets ?? []), ...localAssets].map(({ path }) => path));
+        bind({ target: selected, head: data.head, assets: data.assets.filter(({ path }) => known.has(path)) }, "Ready to save");
       }
     };
     showDialog(true);
@@ -317,7 +337,7 @@ export function mountGitHubStorage({ clientId, snapshot, onSave, getProject, set
     } catch (error) {
       if (error.reason === "conflict") {
         conflictButton.hidden = false;
-        say("GitHub has newer changes. Your local draft is still in the editor.");
+        say(`${error.message}. Your local draft is still in the editor.`);
       } else say(`GitHub error. ${error.message}`);
     } finally {
       busy = false;

@@ -270,23 +270,66 @@
   const escapeHtml = (text) =>
     text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-  function buildDocument(bodyHtml, template, values, title, lang) {
+  // Defaults for the converter's generated markup, before the document's own stylesheet.
+  const footnoteCss = `
+:where(.footnote) { float: footnote; font-size: 0.85em; }
+:where(.footnote)::footnote-call { content: attr(data-footnote-number); }
+:where(.footnote)::footnote-marker { content: attr(data-footnote-number) ". "; }
+:where(.footnote-ref) { font-size: 0.75em; line-height: 0; }
+:where(.footnote-ref) a { color: inherit; text-decoration: none; }
+:where(.footnote-block) { display: block; }
+:where(.footnote-p) { margin: 0 0 0.3em 0; }
+:where(.footnote-p:first-child) { display: inline; }
+:where(.footnote-ul, .footnote-ol) { padding-left: 1.4em; }
+:where(.footnote-ul) { list-style-type: disc; }
+:where(.footnote-ol) { list-style-type: decimal; counter-reset: list-item; }
+:where(.footnote-li) { display: list-item; }
+:where(.footnote-blockquote, .footnote-dd) { margin-left: 1.4em; }
+:where(.footnote-hr) { border-top: 0.5pt solid #999999; }
+:where(.footnote-table) { display: table; }
+:where(.footnote-thead) { display: table-header-group; }
+:where(.footnote-tbody) { display: table-row-group; }
+:where(.footnote-tr) { display: table-row; }
+:where(.footnote-td, .footnote-th) { display: table-cell; }
+:where(.footnote-th, .footnote-dt) { font-weight: bold; }
+@page {
+  @footnote { margin-top: 0.5em; border-top: 0.5pt solid #999999; padding-top: 0.35em; }
+}
+`;
+  const syntaxCss = `
+:where(.syntax-keyword, .syntax-qualifier) { color: #692e8c; }
+:where(.syntax-string, .syntax-string-2) { color: #a31515; }
+:where(.syntax-comment) { color: #3b683e; }
+:where(.syntax-number, .syntax-atom) { color: #066a73; }
+:where(.syntax-def, .syntax-builtin, .syntax-tag, .syntax-type) { color: #144e93; }
+:where(.syntax-property, .syntax-attribute, .syntax-meta) { color: #755022; }
+`;
+
+  function documentParts(bodyHtml, template, values, title, lang, stylesheetHref) {
     const { css, classes } = build(template, values);
-    // `</style` would end the style element early
-    const safeCss = css.replace(/<\/(style)/gi, "<\\/$1");
-    return `<!DOCTYPE html>
+    const defaults = (bodyHtml.includes('class="footnote"') ? footnoteCss : "") +
+      (bodyHtml.includes('class="syntax-') ? syntaxCss : "");
+    const stylesheet = defaults + css;
+    // Keep an inline option for the WASM renderer, which has no local stylesheet files.
+    const styleTag = stylesheetHref ? `<link rel="stylesheet" href="${escapeHtml(stylesheetHref)}">`
+      : `<style>\n${stylesheet.replace(/<\/(style)/gi, "<\\/$1")}</style>`;
+    const html = `<!DOCTYPE html>
 <html lang="${escapeHtml(lang || "en")}">
 <head>
 <meta charset="utf-8">
 <title>${escapeHtml(title || "Document")}</title>
-<style>
-${safeCss}</style>
+${styleTag}
 </head>
 <body${classes.length ? ` class="${escapeHtml(classes.join(" "))}"` : ""}>
 ${bodyHtml}</body>
 </html>
 `;
+    return { html, css: stylesheet };
   }
 
-  return { parseTemplate, defaults, resolve, check, build, fillPageRules, buildDocument };
+  function buildDocument(bodyHtml, template, values, title, lang) {
+    return documentParts(bodyHtml, template, values, title, lang).html;
+  }
+
+  return { parseTemplate, defaults, resolve, check, build, fillPageRules, buildDocument, documentParts };
 });

@@ -15,7 +15,7 @@ function remoteFiles(values = files) {
   return Object.fromEntries(paths.map((name) => [`paper/${name}`, values[name]]));
 }
 
-function mockGitHub(t, { versions = {}, tip = head, stale = false } = {}) {
+function mockGitHub(t, { versions = {}, blobs = {}, tip = head, stale = false } = {}) {
   const server = t.mock.method(globalThis, "fetch", async (input, request) => {
     const url = new URL(input);
     if (url.pathname === "/graphql") {
@@ -26,9 +26,13 @@ function mockGitHub(t, { versions = {}, tip = head, stale = false } = {}) {
       assert.equal(url.pathname, "/repos/owner/book/branches/writing%2Fdraft");
       return Response.json({ commit: { sha: tip } });
     }
+    if (url.pathname.includes("/git/blobs/")) {
+      return Response.json({ encoding: "base64", content: blobs[url.pathname.split("/").pop()] });
+    }
     const path = url.pathname.split("/contents/")[1];
     const body = versions[url.searchParams.get("ref")]?.[path];
     if (body === undefined) return Response.json({ message: "Not Found" }, { status: 404 });
+    if (Array.isArray(body)) return Response.json(body);
     return Response.json({ encoding: "base64", content: Buffer.from(body).toString("base64"), sha: `blob-${body}` });
   });
   return {
@@ -61,7 +65,7 @@ test("opening the same GitHub project restores Markdown, CSS, and settings from 
   const opened = await openProject(target, token);
   assert.equal(opened.head, head);
   assert.deepEqual(workspace.parse(opened.files), doc);
-  assert.equal(remote.loads().length, 3);
+  assert.equal(remote.loads().length, 4);
   assert.ok(remote.loads().every(({ arguments: [url] }) => url.searchParams.get("ref") === head));
   assert.equal(remote.writes().length, 0);
 });
@@ -70,7 +74,7 @@ test("one save writes all three separate files in one commit, preserving UTF-8",
   const { saveProject } = await projects;
   const remote = mockGitHub(t);
   const result = await saveProject({ target, head }, token, files);
-  assert.deepEqual(result, { head: "new-head", commit: { sha: "new-head", url: "https://github.com/owner/book/commit/new-head" } });
+  assert.deepEqual(result, { head: "new-head", commit: { sha: "new-head", url: "https://github.com/owner/book/commit/new-head" }, assets: [] });
   assert.equal(remote.writes().length, 1);
   const [, request] = remote.writes()[0].arguments;
   assert.equal(request.method, "POST");
@@ -85,7 +89,7 @@ test("one save writes all three separate files in one commit, preserving UTF-8",
 test("a save with no changes sends no mutation", async (t) => {
   const { saveProject } = await projects;
   const remote = mockGitHub(t, { versions: { [head]: remoteFiles() } });
-  assert.deepEqual(await saveProject({ target, head }, token, files), { head });
+  assert.deepEqual(await saveProject({ target, head }, token, files), { head, assets: [] });
   assert.equal(remote.writes().length, 0);
 });
 
@@ -119,4 +123,71 @@ test("opening an older backup at a custom path preserves its contents and the fi
   const { input } = JSON.parse(remote.writes()[0].arguments[1].body).variables;
   assert.deepEqual(input.fileChanges.additions.map(({ path }) => path), paths.map((name) => `paper/${name}`));
   assert.equal(input.fileChanges.deletions, undefined);
+});
+
+test("opening a project discovers nested assets and downloads their binary blobs", async (t) => {
+  const { openProject, downloadAssets } = await projects;
+  const contents = Buffer.from([0, 255, 0, 129]).toString("base64");
+  mockGitHub(t, {
+    versions: { [head]: {
+      ...remoteFiles(),
+      "paper/assets": [{ type: "dir", path: "paper/assets/photos" }],
+      "paper/assets/photos": [{ type: "file", path: "paper/assets/photos/figure.png", sha: "image-sha" }],
+    } },
+    blobs: { "image-sha": contents },
+  });
+  const project = await openProject(target, token);
+  assert.deepEqual(project.assets, [{ path: "assets/photos/figure.png", sha: "image-sha" }]);
+  assert.deepEqual(await downloadAssets(target, token, project.assets), [
+    { path: "assets/photos/figure.png", sha: "image-sha", contents },
+  ]);
+});
+
+test("a save commits binary files with the document and removes only previously managed files", async (t) => {
+  const { saveProject } = await projects;
+  const contents = Buffer.from([255, 10, 0, 129]).toString("base64");
+  const remote = mockGitHub(t, { versions: { [head]: {
+    ...remoteFiles(),
+    "paper/assets": [
+      { type: "file", path: "paper/assets/removed.bin", sha: "old" },
+      { type: "file", path: "paper/assets/untracked.bin", sha: "untracked" },
+    ],
+  } } });
+  const managed = [{ path: "assets/removed.bin", sha: "old" }];
+  const next = [{ path: "assets/new.bin", sha: "new", contents }];
+  const result = await saveProject({ target, head, assets: managed }, token, { ...files, "main.md": "[File](assets/new.bin)" }, next);
+  assert.deepEqual(result.assets, [{ path: "assets/new.bin", sha: "new" }]);
+  assert.equal(remote.writes().length, 1);
+  const { input } = JSON.parse(remote.writes()[0].arguments[1].body).variables;
+  assert.deepEqual(input.fileChanges, {
+    additions: [
+      { path: "paper/main.md", contents: Buffer.from("[File](assets/new.bin)").toString("base64") },
+      { path: "paper/assets/new.bin", contents },
+    ],
+    deletions: [{ path: "paper/assets/removed.bin" }],
+  });
+});
+
+test("a save refuses to overwrite a file in a GitHub folder that this checkout never opened", async (t) => {
+  const { saveProject } = await projects;
+  const remote = mockGitHub(t, { versions: { [head]: {
+    ...remoteFiles(), "paper/assets": [{ type: "file", path: "paper/assets/a.png", sha: "existing" }],
+  } } });
+  await assert.rejects(saveProject({ target, head }, token, files, [{ path: "assets/a.png", sha: "new", contents: "AAAA" }]),
+    { reason: "conflict" });
+  assert.equal(remote.writes().length, 0);
+});
+
+test("a changed asset causes a project conflict before any files are written", async (t) => {
+  const { saveProject } = await projects;
+  const withAsset = (sha) => ({
+    ...remoteFiles(), "paper/assets": [{ type: "file", path: "paper/assets/a.png", sha }],
+  });
+  const remote = mockGitHub(t, {
+    tip: "newer-head",
+    versions: { [head]: withAsset("old"), "newer-head": withAsset("new") },
+  });
+  await assert.rejects(saveProject({ target, head, assets: [{ path: "assets/a.png", sha: "old" }] }, token, files),
+    { reason: "conflict" });
+  assert.equal(remote.writes().length, 0);
 });

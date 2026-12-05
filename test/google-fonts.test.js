@@ -61,6 +61,16 @@ test("a document without a Google font is returned unchanged and fetches nothing
   assert.equal(urls.length, 0);
 });
 
+test("a companion stylesheet embeds its font faces without an HTML wrapper", async () => {
+  const source = 'body { font-family: "Crimson Text", serif; }';
+  const { css, warnings } = await HeliumFonts.embedStylesheet(source, { fetch: okFetch() });
+  assert.deepEqual(warnings, []);
+  assert.match(css, /^@font-face \{ font-family: "Crimson Text"/);
+  assert.match(css, /src: url\(data:font\/ttf;base64,/);
+  assert.ok(css.endsWith(source));
+  assert.doesNotMatch(css, /<style>/);
+});
+
 test("a failing family becomes a warning, a failing optional face is skipped", async () => {
   const failing = async (url) => (url.includes("/carlito/") ? { ok: false, status: 404 } : url.endsWith("Arvo-Bold.ttf") ? { ok: false, status: 404 } : okFetch()(url));
   const { html, warnings } = await HeliumFonts.embed(page('a { font-family: "Carlito", sans-serif; } b { font-family: "Arvo", serif; }'), { fetch: failing });
