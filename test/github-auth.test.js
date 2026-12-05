@@ -68,6 +68,18 @@ test("state mismatch or cancellation discards the pending operation without an e
   assert.equal(fetch.mock.callCount(), 0);
 });
 
+test("reconnecting preserves the selected project, its expected head and all three saved files", async () => {
+  const { authorize, takeAuthorization } = await auth;
+  const storage = session();
+  const project = { target: { owner: "owner", repo: "repo", branch: "writing/draft", dir: "paper" }, head: "old-head" };
+  const operation = { kind: "save-project", project };
+  const files = { "main.md": "# Grüße", "style.css": "p { color: red }", "settings.json": '{"name":"Paper"}' };
+  const url = new URL(await authorize({ clientId, origin, storage, pending: operation, text: files }));
+  const result = takeAuthorization(storage, new URLSearchParams({ code, state: url.searchParams.get("state") }));
+  assert.deepEqual(result.pending, operation);
+  assert.deepEqual(result.text, files);
+});
+
 test("the server exchanges only from the configured origin and returns only the expiring user token", async (t) => {
   const { default: handler } = await server;
   const configuration = {

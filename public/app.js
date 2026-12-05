@@ -7,6 +7,7 @@
   const AUTO_COMPILE_DELAY_MS = 30;
   const GITHUB_CLIENT_ID = "Iv23lifEA6NXMB5ggULz";
   const $ = (id) => document.getElementById(id);
+  let githubStorage;
 
   pdfjsLib.GlobalWorkerOptions.workerSrc =
     "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
@@ -31,6 +32,7 @@
     sideTab: saved.sideTab === "outline" ? "outline" : "style",
     zoom: saved.zoom || "fit-width",
     scrollSync: saved.scrollSync ?? true, // the preview follows the editor (`?gpu` only)
+    ...(saved.githubProject && { githubProject: saved.githubProject }),
   };
   store.adopt(state);
 
@@ -60,6 +62,13 @@
       ? "Another tab saved a newer version. This tab is not saving."
       : "Not saved: the browser's storage cannot be written.";
     $("save-reload").hidden = $("save-overwrite").hidden = !conflict;
+  }
+  function saveEditor() {
+    if (githubStorage) {
+      save();
+      if (!saveProblem) githubStorage.save();
+    }
+    compile();
   }
   function download(name, content, type = "text/plain") {
     const url = URL.createObjectURL(new Blob([content], { type }));
@@ -116,7 +125,7 @@
   // do not work well with the touch handles, "Select all" and the keyboard.
   const plainEditor = window.matchMedia("(pointer: coarse)").matches;
   const editor = plainEditor
-    ? HeliumPlainEditor.create($("editor-host"), { value: state.source, onSave: () => compile() })
+    ? HeliumPlainEditor.create($("editor-host"), { value: state.source, onSave: saveEditor })
     : CodeMirror($("editor-host"), {
     value: state.source,
     mode: "markdown",
@@ -126,8 +135,8 @@
     indentUnit: 2,
     tabSize: 2,
     extraKeys: {
-      "Ctrl-S": () => compile(),
-      "Cmd-S": () => compile(),
+      "Ctrl-S": saveEditor,
+      "Cmd-S": saveEditor,
       "Ctrl-Enter": () => compile(),
       "Cmd-Enter": () => compile(),
       Tab: (cm) => cm.execCommand(cm.somethingSelected() ? "indentMore" : "insertSoftTab"),
@@ -196,7 +205,7 @@
       ? "Generated from your Markdown and Style · read-only"
       : view === "css"
         ? "@settings comments define the Style sidebar"
-        : "Ctrl/⌘ + S to recompile";
+        : state.githubProject ? "Ctrl/⌘ + S to save" : "Ctrl/⌘ + S to recompile";
     editor.setOption("readOnly", isHtml);
     editor.swapDoc({ markdown: markdownDoc, css: cssDoc, html: htmlDoc }[view]);
     if (isHtml) refreshHtmlView();
@@ -205,9 +214,10 @@
   for (const b of document.querySelectorAll(".source-switch button")) b.onclick = () => setSourceView(b.dataset.source);
 
   document.addEventListener("keydown", (e) => {
-    if ((e.ctrlKey || e.metaKey) && (e.key === "s" || e.key === "Enter")) {
+    if (!e.defaultPrevented && (e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "s" || e.key === "Enter")) {
       e.preventDefault();
-      compile();
+      if (e.key === "Enter") compile();
+      else if (!e.repeat) saveEditor();
     }
   });
 
@@ -235,11 +245,10 @@
   }
 
   function setSideTab(tab) {
-    if (tab !== "storage") state.sideTab = tab;
+    state.sideTab = tab;
     for (const b of document.querySelectorAll("[data-side-tab]")) b.classList.toggle("active", b.dataset.sideTab === tab);
     $("style-panel").hidden = tab !== "style";
     $("outline-panel").hidden = tab !== "outline";
-    if ($("storage-panel")) $("storage-panel").hidden = tab !== "storage";
     persist();
   }
   for (const b of document.querySelectorAll("[data-side-tab]")) b.onclick = () => setSideTab(b.dataset.sideTab);
@@ -1256,6 +1265,19 @@
     if (event.target.value) exportFile(event.target.value);
     event.target.value = "";
   };
+  function applyWorkspace(changes) {
+    if (changes.name !== undefined) {
+      $("project-name").value = state.name = changes.name;
+      document.title = `${state.name} - Helium Studio`;
+    }
+    if (templates.some((t) => t.id === changes.templateId)) templateSelect.value = state.templateId = changes.templateId;
+    if (changes.styleValues) state.styleValues = { ...changes.styleValues };
+    if (changes.template !== undefined) cssDoc.setValue(changes.template);
+    if (changes.source !== undefined) markdownDoc.setValue(changes.source);
+    panelKey = null;
+    buildStylePanel();
+    contentChanged();
+  }
   $("import-btn").onclick = () => $("import-input").click();
   $("import-input").onchange = async (event) => {
     const list = [...event.target.files];
@@ -1264,17 +1286,7 @@
     try {
       const changes = HeliumWorkspace.parse(await Promise.all(list.map(async (f) => ({ name: f.name, text: await f.text() }))));
       if (!confirm(`Replace parts of the current document with ${list.map((f) => f.name).join(", ")}?`)) return;
-      if (changes.name !== undefined) {
-        $("project-name").value = state.name = changes.name;
-        document.title = `${state.name} - Helium Studio`;
-      }
-      if (templates.some((t) => t.id === changes.templateId)) templateSelect.value = state.templateId = changes.templateId;
-      if (changes.styleValues) state.styleValues = { ...changes.styleValues };
-      if (changes.template !== undefined) cssDoc.setValue(changes.template);
-      if (changes.source !== undefined) markdownDoc.setValue(changes.source);
-      panelKey = null;
-      buildStylePanel();
-      contentChanged();
+      applyWorkspace(changes);
     } catch (err) {
       alert(`Import failed: ${err.message}`);
     }
@@ -1594,16 +1606,33 @@
   updateOutline();
   compile();
   if (GITHUB_CLIENT_ID) {
-    import("./github-storage.js").then(({ mountGitHubStorage }) => mountGitHubStorage({
-      clientId: GITHUB_CLIENT_ID,
-      snapshot: () => HeliumWorkspace.serialize(state),
-      selectTab: setSideTab,
-      reveal() {
-        if (narrow.matches ? !workspace.classList.contains("drawer-open") : !state.showSidebar) {
-          $("toggle-sidebar").click();
-        }
-        setSideTab("storage");
-      },
-    }));
+    import("./github-storage.js").then(({ mountGitHubStorage }) => {
+      githubStorage = mountGitHubStorage({
+        clientId: GITHUB_CLIENT_ID,
+        snapshot: () => HeliumWorkspace.files(state),
+        onSave: saveEditor,
+        getProject: () => state.githubProject,
+        setProject(project) {
+          state.githubProject = project;
+          if (sourceView === "markdown") $("source-hint").textContent = project ? "Ctrl/⌘ + S to save" : "Ctrl/⌘ + S to recompile";
+          save();
+        },
+        replaceDocument(files, name) {
+          const next = {
+            name, source: "", template: window.HELIUM_DEFAULT_TEMPLATE,
+            templateId: "default", styleValues: {}, ...HeliumWorkspace.parse(files),
+          };
+          const untouched = !state.githubProject && state.name === "Untitled Document" &&
+            state.source === window.HELIUM_EXAMPLE && state.template === window.HELIUM_DEFAULT_TEMPLATE &&
+            !Object.keys(state.styleValues).length;
+          if (HeliumWorkspace.serialize(next) === HeliumWorkspace.serialize(state)) return true;
+          if (!untouched && !confirm("Open the GitHub project and replace the current editor contents?")) return false;
+          applyWorkspace(next);
+          compile();
+          return true;
+        },
+      });
+      if (state.githubProject && sourceView === "markdown") $("source-hint").textContent = "Ctrl/⌘ + S to save";
+    });
   }
 })();
