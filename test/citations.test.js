@@ -180,3 +180,52 @@ test("bibliography markup from the style cannot bring in other elements or attri
   assert.doesNotMatch(html, /<(?:script|img)\b|<a href="javascript/i); // no such elements, only their text
   assert.match(html, /&#60;script&#62;/);
 });
+
+const bibtex = `% comment
+@article{muller2024,
+  author = {M{\\"u}ller, Hans and Doe, Jane},
+  title = {{\\"U}ber {Lesen} and $\\alpha$ decay},
+  journal = {Journal of Reading}, year = {2024}, volume = {3}, pages = {10--20},
+}
+@book{roe2020, author = "Roe, Richard", title = "Writing", publisher = {Press}, year = 2020}
+`;
+
+async function renderBib(body, files, meta = "bibliography: assets/refs.bib\n") {
+  const { Cite } = require("@citation-js/core");
+  require("@citation-js/plugin-bibtex");
+  const source = `---\n${meta}---\n\n${body}`;
+  const frontMatter = splitFrontMatter(source);
+  const citations = await prepare(frontMatter.meta, (path) => files[path], {
+    loadCSL: async () => CSL,
+    loadBibtex: async () => (text) => new Cite(text).data,
+    load: (path) => readFile(join(__dirname, "../public", path), "utf8"),
+  });
+  return renderDocument(source, { frontMatter, citations });
+}
+
+test("a .bib file is the bibliography: accents, math and page ranges are converted", async () => {
+  const { html, errors } = await renderBib("See [@muller2024, p. 12] and @roe2020.", { "assets/refs.bib": bibtex });
+  assert.deepEqual(errors, []);
+  assert.match(html, /\(Müller and Doe, 2024, p\. 12\)/);
+  assert.match(html, /Roe \(2020\)/);
+  assert.match(html, /Über Lesen and α decay/);
+  assert.match(html, /Journal of Reading/);
+  assert.ok(html.indexOf("Müller") < html.indexOf("Roe, R."));
+});
+
+test("an invalid .bib file and a wrong extension are reported", async () => {
+  await assert.rejects(renderBib("x", { "assets/refs.bib": "not bibtex at all" }), /refs\.bib is not valid BibTeX/);
+  await assert.rejects(renderBib("x", { "assets/refs.json": "{ nope" }, "bibliography: assets/refs.json\n"), /refs\.json is not valid JSON/);
+  await assert.rejects(renderBib("x", { "assets/refs.bib": bibtex }, "bibliography: refs.bib\n"), /must name a workspace file under assets/);
+});
+
+test("BibTeX is not loaded for a CSL JSON bibliography", async () => {
+  let loaded = false;
+  const files = { "assets/refs.json": JSON.stringify([doe]) };
+  await prepare({ bibliography: "assets/refs.json" }, (path) => files[path], {
+    loadCSL: async () => CSL,
+    loadBibtex: async () => { loaded = true; },
+    load: (path) => readFile(join(__dirname, "../public", path), "utf8"),
+  });
+  assert.equal(loaded, false);
+});

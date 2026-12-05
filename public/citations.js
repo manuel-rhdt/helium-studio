@@ -6,13 +6,31 @@
 
   const engineUrl = "https://cdn.jsdelivr.net/npm/citeproc@2.4.63/+esm";
   const localeUrl = "https://cdn.jsdelivr.net/gh/citation-style-language/locales@1d8cae8dcf374f0afc637d4b2085ccba99efde97";
+  // BibTeX is converted to CSL JSON by citation-js, loaded only for a document with a .bib bibliography
+  const bibtexUrls = [
+    "https://cdn.jsdelivr.net/npm/@citation-js/core@0.9.0/+esm",
+    "https://cdn.jsdelivr.net/npm/@citation-js/plugin-bibtex@0.9.0/+esm",
+  ];
   const fallbackLocale = "en-US";
   const resources = new Map();
   let engine;
+  let bibtex;
 
   function loadEngine() {
     return engine ??= import(engineUrl).then((module) => module.default).catch((error) => {
       engine = undefined;
+      throw error;
+    });
+  }
+
+  // resolves to a function from BibTeX text to an array of CSL JSON items
+  function loadBibtex() {
+    return bibtex ??= (async () => {
+      const { Cite } = await import(bibtexUrls[0]);
+      await import(bibtexUrls[1]); // registers the BibTeX format with the Cite above
+      return (text) => new Cite(text).data;
+    })().catch((error) => {
+      bibtex = undefined;
       throw error;
     });
   }
@@ -80,8 +98,25 @@
     return text;
   }
 
-  async function prepare(meta, readFile, { loadCSL = loadEngine, load = loadResource } = {}) {
-    const entries = JSON.parse(workspaceText(readFile, meta.bibliography, "bibliography"));
+  // The bibliography as CSL JSON: a .json file as it is, a .bib file converted from BibTeX.
+  async function bibliographyData(path, text, loadBibtexParser) {
+    if (/\.bib(?:tex)?$/i.test(path)) {
+      const parse = await loadBibtexParser();
+      try {
+        return parse(text);
+      } catch (error) {
+        throw new Error(`${path} is not valid BibTeX (${error.message}).`);
+      }
+    }
+    try {
+      return JSON.parse(text);
+    } catch (error) {
+      throw new Error(`${path} is not valid JSON (${error.message}).`);
+    }
+  }
+
+  async function prepare(meta, readFile, { loadCSL = loadEngine, load = loadResource, loadBibtex: loadBibtexParser = loadBibtex } = {}) {
+    const entries = await bibliographyData(meta.bibliography, workspaceText(readFile, meta.bibliography, "bibliography"), loadBibtexParser);
     const items = new Map();
     for (const item of bibliographyItems(entries)) {
       if (!item || !["string", "number"].includes(typeof item.id) || !String(item.id).trim() ||
@@ -119,7 +154,7 @@
   function bibliographyItems(data) {
     if (Array.isArray(data)) return data;
     if (Array.isArray(data?.items)) return data.items;
-    throw new Error("The bibliography must contain a CSL JSON array or an object with an items array.");
+    throw new Error("The bibliography must be a BibTeX file, a CSL JSON array or an object with an items array.");
   }
 
   // Keep the formatting and classes produced by citeproc-js. Workspace data must not supply
