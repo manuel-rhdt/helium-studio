@@ -301,6 +301,13 @@
 
   const md = markdownit({ html: true, linkify: true, typographer: true });
   md.use(mathPlugin);
+  const renderImage = md.renderer.rules.image;
+  md.renderer.rules.image = (tokens, index, options, env, self) => {
+    const token = tokens[index];
+    const src = env.resolveImage?.(token.attrGet("src"));
+    if (src) token.attrSet("src", src);
+    return renderImage(tokens, index, options, env, self);
+  };
   md.renderer.rules.fence = (tokens, index, options, env) => {
     const token = tokens[index];
     const languageClass = token.attrGet("class")?.split(/\s+/).find((name) => codeModes.has(name));
@@ -476,7 +483,7 @@
   // `options.sourceLines` marks the blocks with the lines they came from (see `source_lines`).
   function renderDocument(source, options = {}) {
     const { meta, body, errors } = splitFrontMatter(source);
-    const env = { sourceLines: Boolean(options.sourceLines) };
+    const env = { sourceLines: Boolean(options.sourceLines), resolveImage: options.resolveImage };
     const main = md.render(body, env);
     // the header is rendered after the text, so that it can refer to it (e.g. "see @tbl-results")
     const html = `${renderHeader(meta, { knownIds: env.ids })}<main>\n${main}</main>\n`;

@@ -232,6 +232,11 @@ svg {
 }
 .side-body[hidden] { display: none; }
 .side-note { margin: 10px 12px 6px; font-size: 12px; color: var(--muted); }
+.workspace-file-list { margin: 0; padding: 0; list-style: none; }
+.workspace-file-list li { padding: 8px 12px; border-bottom: 1px solid var(--panel-border); }
+.workspace-file-list code { display: block; overflow-wrap: anywhere; }
+.workspace-file-list .reset-row { margin: 6px 0 0; gap: 4px; }
+.workspace-file-list .reset-btn { font-size: 12px; padding: 3px 6px; }
 
 .side-body details { border-bottom: 1px solid var(--panel-border); }
 .side-body summary {

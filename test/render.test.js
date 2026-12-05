@@ -150,6 +150,19 @@ test("images are only loaded from data: URIs", needsWasm, async () => {
   assert.ok(isPdf(pdf));
 });
 
+test("a relative workspace image is embedded in the PDF", needsWasm, async () => {
+  const markdown = require("../public/markdown.js");
+  const workspaceAssets = require("../public/workspace-assets.js");
+  const contents = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+  const files = new Map([["assets/diagram.png", { contents }]]);
+  const { html } = markdown.renderDocument("![Diagram](assets/diagram.png)", {
+    resolveImage: (src) => workspaceAssets.imageUrl(src, files),
+  });
+  const { pdf, error } = await render(page(html));
+  assert.equal(error, undefined);
+  assert.match(pdfText(pdf), /\/Subtype\s*\/Image\b/);
+});
+
 test("the log lines are the ones the page parses", needsWasm, async () => {
   // public/app.js: /^\[[^\]]*\b(ERROR|WARN)\b[^\]]*\]\s*(.*)$/
   const { log } = await render(page("<p>x</p>", "<style>p { colr: red }</style>"));

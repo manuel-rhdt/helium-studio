@@ -87,6 +87,18 @@ The document is saved in the browser's `localStorage`. A tab does not overwrite 
 tab saved: it says so and offers to download its copy, reload or overwrite. **Export** and **Import** below the
 sidebar save and read `main.md`, `style.css`, `settings.json` or everything in one `.json` file.
 
+### Workspace files
+
+Open the **Files** sidebar tab and choose **Add files…**. Files live under `assets/`. Use **Insert** next
+to a file to add its relative path in the editor. For a PNG, JPEG, or SVG, this inserts a Markdown image
+such as `![Diagram](assets/diagram.png)`, which appears in the preview and PDF. Other files are inserted
+as links and can be downloaded from the Files tab.
+
+Workspace files are cached in the browser alongside the local draft. **Export → Everything** includes
+them in the JSON backup. In a linked GitHub project, **Save** commits the files as ordinary binaries
+under its `assets/` directory, and **Open project** restores them from the same commit as the document.
+A file you remove from the workspace is removed from the GitHub project on the next Save.
+
 ### GitHub projects
 
 On deployments configured with a GitHub App, choose **Open from GitHub**, sign in, and select an installed
