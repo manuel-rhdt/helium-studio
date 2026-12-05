@@ -1,0 +1,45 @@
+// The golden corpus: every document in test/golden/*.md is rendered by the Markdown stage and compared
+// with the committed output (`<name>.html`, `<name>.model.json`). A change that alters the output on
+// purpose is made visible by `node scripts/update-golden.js` and the resulting diff.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { goldenDir, goldenNames, goldenOutputs } = require("./golden-helpers.js");
+
+for (const name of goldenNames()) {
+  test(`golden: ${name}`, () => {
+    const { html, model } = goldenOutputs(name);
+    const expectedHtml = fs.readFileSync(path.join(goldenDir, `${name}.html`), "utf8");
+    const expectedModel = JSON.parse(fs.readFileSync(path.join(goldenDir, `${name}.model.json`), "utf8"));
+    assert.equal(html, expectedHtml);
+    assert.deepEqual(JSON.parse(JSON.stringify(model)), expectedModel);
+  });
+}
+
+// the boundary: body_html and model are all that the title block and the shell need, and they survive
+// being sent through JSON (as they will between a worker and the page)
+test("boundary: assemble(renderBody(x)) equals renderDocument(x) for the whole corpus", () => {
+  const markdown = require("../public/markdown.js");
+  for (const name of goldenNames()) {
+    const source = fs.readFileSync(path.join(goldenDir, `${name}.md`), "utf8");
+    const parts = markdown.renderBody(source, {});
+    const sent = JSON.parse(JSON.stringify({ body_html: parts.body_html, model: parts.model }));
+    assert.equal(markdown.assemble(sent), markdown.renderDocument(source, {}).html, name);
+  }
+});
+
+test("boundary: body_html has no title block, and the model has the target index", () => {
+  const markdown = require("../public/markdown.js");
+  const source = fs.readFileSync(path.join(goldenDir, "regression.md"), "utf8");
+  const { body_html, model } = markdown.renderBody(source, {});
+  assert.doesNotMatch(body_html, /<header>|<main>|class="title"/);
+  assert.equal(model.meta.subtitle, "Every construct the Markdown stage handles");
+  assert.equal(model.ids["thm-main"], "div");
+  assert.equal(model.ids["sec-math"], "h2");
+  assert.equal(model.ids["eq-system"], "div");
+});
+
+test("golden: the corpus covers the four templates and the regression document", () => {
+  assert.deepEqual(goldenNames(), ["article", "default", "letter", "regression", "report"]);
+});

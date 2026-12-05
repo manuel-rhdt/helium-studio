@@ -478,16 +478,42 @@
     return parts.length ? `<header>\n${parts.join("")}</header>\n` : "";
   }
 
-  // The document: { html, meta, errors }. The html is the <header> made from the front matter (if any)
-  // and <main> with the text, so that a style sheet can treat the title block on its own.
+  // The boundary of the Markdown stage: { body_html, model, errors }.
+  //   body_html  the converted text (what goes inside <main>), without the title block
+  //   model      plain data about the document, serializable as JSON:
+  //                meta  the front matter as parsed (title, author, abstract, ...), unrendered
+  //                ids   the target index: every id of the text with the tag of its element,
+  //                      for cross-references and, later, tables of contents
+  //   errors     problems to show in the log (front matter that is not valid YAML)
+  // Everything after it (the title block, the shell, the style sheets) takes only these three.
   // `options.sourceLines` marks the blocks with the lines they came from (see `source_lines`).
-  function renderDocument(source, options = {}) {
+  function renderBody(source, options = {}) {
     const { meta, body, errors } = splitFrontMatter(source);
     const env = { sourceLines: Boolean(options.sourceLines), resolveImage: options.resolveImage };
-    const main = md.render(body, env);
-    // the header is rendered after the text, so that it can refer to it (e.g. "see @tbl-results")
-    const html = `${renderHeader(meta, { knownIds: env.ids })}<main>\n${main}</main>\n`;
-    return { html, meta, errors };
+    const body_html = md.render(body, env);
+    return { body_html, model: { meta: plainData(meta), ids: Object.fromEntries(env.ids ?? []) }, errors };
+  }
+
+  // The model must survive JSON unchanged, so a date that YAML parsed (`date: 2026-12-05`) becomes the
+  // string the header would show for it (JSON would turn the Date into a full timestamp).
+  function plainData(value) {
+    if (value instanceof Date) return value.toISOString().slice(0, 10);
+    if (Array.isArray(value)) return value.map(plainData);
+    if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, plainData(v)]));
+    return value;
+  }
+
+  // The HTML document of a { body_html, model }: the <header> made from the front matter (if any) and
+  // <main> with the text, so that a style sheet can treat the title block on its own. The header is
+  // rendered from the model alone, so it can refer to the text (e.g. "see @tbl-results").
+  function assemble({ body_html, model }) {
+    return `${renderHeader(model.meta, { knownIds: new Map(Object.entries(model.ids ?? {})) })}<main>\n${body_html}</main>\n`;
+  }
+
+  // The document: { html, meta, errors }, the two steps above in one.
+  function renderDocument(source, options = {}) {
+    const parts = renderBody(source, options);
+    return { html: assemble(parts), meta: parts.model.meta, errors: parts.errors };
   }
 
   function imageDestination(source, state, start) {
@@ -598,5 +624,5 @@
     return result;
   }
 
-  return { render: (source) => md.render(source), renderDocument, splitFrontMatter, headings, renderMath, webImages, rewriteImages };
+  return { render: (source) => md.render(source), renderBody, assemble, renderDocument, splitFrontMatter, headings, renderMath, webImages, rewriteImages };
 });

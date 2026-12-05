@@ -1,0 +1,20 @@
+{
+  "meta": {
+    "title": "Regression document for $\\hbar$ and *emphasis*",
+    "subtitle": "Every construct the Markdown stage handles",
+    "author": "Test Author",
+    "date": "2026-12-05",
+    "keywords": "markdown, math",
+    "abstract": "The abstract is **block** Markdown with $x^2$ math.\n"
+  },
+  "ids": {
+    "sec-text": "h1",
+    "sec-math": "h2",
+    "eq-system": "div",
+    "thm-main": "div",
+    "sec-figures": "h2",
+    "fig-box": "div",
+    "tbl-values": "div"
+  },
+  "errors": []
+}

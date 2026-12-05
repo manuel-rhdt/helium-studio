@@ -73,6 +73,12 @@ JavaScript tooling already supports well, and does not have to match Pandoc exac
 
 ### Stages
 
+The boundary below is implemented: `HeliumMarkdown.renderBody(source, options)` returns
+`{ body_html, model, errors }`, `HeliumMarkdown.assemble({ body_html, model })` returns the HTML document, and
+`renderDocument` does both. `model` is `{ meta, ids }`: the parsed front matter and the target index (every id
+of the text with the tag of its element). Both are plain data, so they can be sent through `postMessage` or
+written as JSON.
+
 ```text
 Workspace files (main.md, .bib / CSL JSON, CSS, images, shell template)
   |
@@ -195,13 +201,33 @@ plugin interface is designed after the boundary exists, not before.
 
 ### Order of work
 
-1. Expose the `{ body_html, model }` boundary around the current renderer and add the corpus.
-2. Structure pass: label extraction, link-form cross-references, numbering in the pipeline, BibTeX input.
-3. Move the pipeline into the worker and add per-stage caching.
-4. Shell template and the normalized front-matter model.
-5. A virtual file map in umbruch's `render`.
-6. The Node CLI.
-7. Template packages, then plugins with the sandbox.
+This is the to-do list. A box is checked when the code and its tests are on the branch; unchecked items
+are the plan, and the sections above say what each one means. The next unchecked item is the one to do.
+
+1. **The boundary and the corpus**
+   - [x] `renderBody(source) → { body_html, model, errors }` and `assemble({ body_html, model })` in
+     `public/markdown.js`; `renderDocument` is the two in one, with unchanged output
+   - [x] the model is plain data that survives JSON (YAML dates become strings)
+   - [x] golden corpus `test/golden/` (the four template examples and a regression document), compared
+     byte for byte by `test/golden.test.js`; `node scripts/update-golden.js` rewrites it for a deliberate change
+2. **Structure pass and citations**
+   - [ ] `\label{eq:gauss}` inside display math becomes the equation's id (today: `$$ … $$ {#eq-gauss}`)
+   - [ ] link-form cross-references: `[](#eq-gauss)` gets the generated text
+   - [ ] numbers computed in the pipeline, not by CSS counters, so HTML export shows them
+   - [ ] bibliography from `.bib` or CSL JSON, citations `[@key, p. 3]`, citeproc-js in document order
+   - [ ] the regression document gains citations, a bibliography and a link-form cross-reference
+3. [ ] **Worker and caching:** the whole pipeline runs in the worker; each stage is cached by input hash
+4. **Front matter and the shell**
+   - [ ] YAML 1.2 core schema, every field reaches the template, inline Markdown in strings (math in titles)
+   - [ ] `pagetitle`, the plain-text title for `<title>`
+   - [ ] workspace `helium.yaml` with defaults beneath the front matter
+   - [ ] the Pandoc template subset, the default header partial, `template:` in the front matter
+5. **Resources**
+   - [ ] paths resolved relative to the file that declares them; the Files sidebar flags missing references
+   - [ ] a virtual file map in umbruch's `render`, replacing the `data:` URI adapter
+6. [ ] **The Node CLI:** the same stages, the same assembled HTML as the browser
+7. [ ] **Template packages, then plugins** (hast document transforms, run in a sandboxed iframe)
+8. [ ] **The workspace acceptance test** described under Tests
 
 ### Backlog beyond the three core needs
 
@@ -455,7 +481,13 @@ does the same works; opening `index.html` from `file://` does not, because modul
 
 ```bash
 npm ci && npm test                 # Node 22; needs public/umbruch for the render tests, which are skipped without it
+node scripts/update-golden.js      # after a change that is meant to alter the golden corpus; review the diff
 ```
+
+`test/golden/*.md` are the corpus: the four template examples and `regression.md`, which has a labelled
+equation, cross-references (one to a missing target), a theorem, a figure and a table with captions, a code
+fence, a definition list, a footnote and raw HTML. `test/golden.test.js` renders each and compares the HTML and
+the model with the committed `.html` and `.model.json`.
 
 ## Deploying
 

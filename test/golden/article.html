@@ -1,0 +1,68 @@
+<header>
+<h1 class="title">On the Gaussian Integral and Its Generalisations</h1>
+<div class="authors"><span class="author"><span class="name">Ada Example</span><span class="affiliation">University of Examples</span></span>
+<span class="author"><span class="name">Bert Sample</span><span class="affiliation">Institute of Samples</span></span></div>
+<div class="abstract">
+<p>We revisit the Gaussian integral and its multivariate form. The front matter (title, authors,
+abstract) spans the page; the rest of the article is set in columns. Change the number of
+columns, the fonts and the numbering of the sections in the <strong>Style</strong> panel.</p>
+</div>
+</header>
+<main>
+<h2 id="sec-intro">Introduction</h2>
+<p>The integral of <math display="inline"><mrow><mi>f</mi><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><mi>x</mi><mo fence="true" form="postfix" stretchy="false">)</mo></mrow><mo>=</mo><msup><mi>e</mi><mrow class="tml-sml-pad"><mo form="prefix" stretchy="false" lspace="0em" rspace="0em">−</mo><msup><mi>x</mi><mn class="tml-sml-pad">2</mn></msup></mrow></msup></mrow></math> over the real line is one of the most frequently encountered
+integrals in analysis, probability and mathematical physics.<span class="footnote" id="fn1" role="doc-footnote" data-footnote-number="1">Laplace computed it first, in 1774; it is named after Gauss.</span> Its value is famously</p>
+<div class="equation" id="eq-gauss"><math display="block" class="tml-display"><mrow><msubsup><mo movablelimits="false">∫</mo><mrow><mo form="prefix" stretchy="false" lspace="0em" rspace="0em">−</mo><mi>∞</mi></mrow><mi>∞</mi></msubsup><msup><mi>e</mi><mrow class="tml-sml-pad"><mo form="prefix" stretchy="false" lspace="0em" rspace="0em">−</mo><msup><mi>x</mi><mn class="tml-sml-pad">2</mn></msup></mrow></msup><mspace width="0.1667em"></mspace><mi>d</mi><mi>x</mi><mo>=</mo><msqrt><mrow><mi>π</mi><mspace width="0pt" height="0.5em"></mspace></mrow></msqrt><mi>.</mi></mrow></math></div>
+<p>It appears as the normalisation of the normal distribution, in the heat kernel and in the path
+integral of the free particle. In this note we collect a few of its generalisations.</p>
+<h2 id="sec-results">Results</h2>
+<h3>One dimension</h3>
+<div class="lemma" id="lem-scaling">
+<p><span class="head"></span>For every <math display="inline"><mrow><mi>a</mi><mo>&gt;</mo><mn>0</mn></mrow></math>,</p>
+<div class="equation" id="eq-scaled"><math display="block" class="tml-display"><mrow><msubsup><mo movablelimits="false">∫</mo><mrow><mo form="prefix" stretchy="false" lspace="0em" rspace="0em">−</mo><mi>∞</mi></mrow><mi>∞</mi></msubsup><msup><mi>e</mi><mrow class="tml-sml-pad"><mo form="prefix" stretchy="false" lspace="0em" rspace="0em">−</mo><mi>a</mi><msup><mi>x</mi><mn class="tml-sml-pad">2</mn></msup></mrow></msup><mspace width="0.1667em"></mspace><mi>d</mi><mi>x</mi><mo>=</mo><msqrt><mfrac><mi>π</mi><mi>a</mi></mfrac></msqrt><mi>.</mi></mrow></math></div>
+</div>
+<div class="proof">
+<p><span class="head"></span>Substitute <math display="inline"><mrow><mi>y</mi><mo>=</mo><msqrt><mrow><mi>a</mi><mspace width="0pt" height="0.5em"></mspace></mrow></msqrt><mspace width="0.1667em"></mspace><mi>x</mi></mrow></math> in <a class="xref xref-eq" href="#eq-gauss"><span class="xref-id">eq-gauss</span></a>.</p>
+</div>
+<p>Completing the square extends <a class="xref xref-lem" href="#lem-scaling"><span class="xref-id">lem-scaling</span></a> to a linear term in the exponent, and differentiating
+<a class="xref xref-eq" href="#eq-scaled"><span class="xref-id">eq-scaled</span></a> with respect to <math display="inline"><mi>a</mi></math> yields all even moments of the Gaussian.</p>
+<h3 id="sec-many">Many dimensions</h3>
+<div class="theorem" id="thm-multi" title="Multivariate Gaussian">
+<p><span class="head" title="Multivariate Gaussian"></span>For a symmetric positive definite matrix <math display="inline"><mrow><mi>A</mi><mo>∈</mo><msup><mi>ℝ</mi><mrow><mi>n</mi><mo>×</mo><mi>n</mi></mrow></msup></mrow></math>,</p>
+<math display="block" class="tml-display"><mrow><msub><mo movablelimits="false">∫</mo><msup><mi>ℝ</mi><mi>n</mi></msup></msub><msup><mi>e</mi><mrow class="tml-sml-pad"><mo form="prefix" stretchy="false" lspace="0em" rspace="0em">−</mo><msup><mi>x</mi><mi class="tml-sml-pad">⊤</mi></msup><mi>A</mi><mi>x</mi></mrow></msup><mspace width="0.1667em"></mspace><msup><mi>d</mi><mi class="tml-lrg-pad">n</mi></msup><mi>x</mi><mo>=</mo><mfrac><msup><mi>π</mi><mrow><mi>n</mi><mi>/</mi><mn>2</mn></mrow></msup><msqrt><mrow><mrow><mi>det</mi><mo>⁡</mo><mspace width="0.1667em"></mspace></mrow><mi>A</mi></mrow></msqrt></mfrac><mi>.</mi></mrow></math>
+</div>
+<div class="proof">
+<p><span class="head"></span>Diagonalise <math display="inline"><mi>A</mi></math> and apply <a class="xref xref-lem" href="#lem-scaling"><span class="xref-id">lem-scaling</span></a> to each eigenvalue.</p>
+</div>
+<h2>Discussion</h2>
+<p>The proof of <a class="xref xref-eq" href="#eq-gauss"><span class="xref-id">eq-gauss</span></a> squares the integral and switches to polar coordinates. The same idea in <math display="inline"><mi>n</mi></math>
+dimensions gives the surface area of the unit sphere, listed in <a class="xref xref-tbl" href="#tbl-spheres"><span class="xref-id">tbl-spheres</span></a>.</p>
+<div class="table" id="tbl-spheres">
+<p><span class="head"></span>Surface area of the unit sphere <math display="inline"><msup><mi>S</mi><mrow class="tml-med-pad"><mi>n</mi><mo>−</mo><mn>1</mn></mrow></msup></math>.</p>
+<table>
+<thead>
+<tr>
+<th><math display="inline"><mi>n</mi></math></th>
+<th><math display="inline"><mrow><mo fence="true" form="prefix" stretchy="false">|</mo><msup><mi>S</mi><mrow class="tml-med-pad"><mi>n</mi><mo>−</mo><mn>1</mn></mrow></msup><mo fence="true" form="postfix" stretchy="false">|</mo></mrow></math></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2</td>
+<td><math display="inline"><mrow><mn>2</mn><mi>π</mi></mrow></math></td>
+</tr>
+<tr>
+<td>3</td>
+<td><math display="inline"><mrow><mn>4</mn><mi>π</mi></mrow></math></td>
+</tr>
+<tr>
+<td>4</td>
+<td><math display="inline"><mrow><mn>2</mn><msup><mi>π</mi><mn>2</mn></msup></mrow></math></td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2>Conclusion</h2>
+<p>Gaussian integrals are the rare integrals that can be done in closed form in any number of
+dimensions (<a class="xref xref-thm" href="#thm-multi"><span class="xref-id">thm-multi</span></a>, <a class="xref xref-sec xref-level-3" href="#sec-many"><span class="xref-id">sec-many</span></a>), which is why so much of physics is built on them.</p>
+</main>
