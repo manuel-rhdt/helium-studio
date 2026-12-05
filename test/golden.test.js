@@ -8,8 +8,8 @@ const path = require("node:path");
 const { goldenDir, goldenNames, goldenOutputs } = require("./golden-helpers.js");
 
 for (const name of goldenNames()) {
-  test(`golden: ${name}`, () => {
-    const { html, model } = goldenOutputs(name);
+  test(`golden: ${name}`, async () => {
+    const { html, model } = await goldenOutputs(name);
     const expectedHtml = fs.readFileSync(path.join(goldenDir, `${name}.html`), "utf8");
     const expectedModel = JSON.parse(fs.readFileSync(path.join(goldenDir, `${name}.model.json`), "utf8"));
     assert.equal(html, expectedHtml);
@@ -40,6 +40,6 @@ test("boundary: body_html has no title block, and the model has the target index
   assert.equal(model.ids["eq-system"], "div");
 });
 
-test("golden: the corpus covers the four templates and the regression document", () => {
-  assert.deepEqual(goldenNames(), ["article", "default", "letter", "regression", "report"]);
+test("golden: the corpus covers the four templates, the regression document and citations", () => {
+  assert.deepEqual(goldenNames(), ["article", "citations", "default", "letter", "regression", "report"]);
 });

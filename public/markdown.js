@@ -601,7 +601,7 @@
       const html = Array.isArray(value) || scalar(value) != null ? inlineLines(value, env) : "";
       if (html) parts.push(`<div class="${key}">${html}</div>\n`);
     }
-    if (scalar(meta.abstract) != null) parts.push(`<div class="abstract">\n${md.render(scalar(meta.abstract), { ...env })}</div>\n`);
+    if (scalar(meta.abstract) != null) parts.push(`<div class="abstract">\n${env.abstractHtml ?? md.render(scalar(meta.abstract), { ...env })}</div>\n`);
     return parts.length ? `<header>\n${parts.join("")}</header>\n` : "";
   }
 
@@ -621,7 +621,17 @@
     const { meta, body, errors } = options.frontMatter ?? splitFrontMatter(source);
     const env = { sourceLines: Boolean(options.sourceLines), resolveImage: options.resolveImage, citations: options.citations };
     const tokens = md.parse(body, env);
-    const references = env.citations && formatCitations(tokens, env);
+    // An abstract with citations is part of the text for their order (it comes first) and is rendered here, with
+    // the ids of the text known; the header then takes the HTML from the model. Without citations it is
+    // rendered by the header on its own.
+    let abstractTokens;
+    let abstractEnv;
+    if (env.citations && scalar(meta.abstract) != null) {
+      abstractEnv = { citations: env.citations, knownIds: env.ids, resolveImage: options.resolveImage };
+      abstractTokens = md.parse(scalar(meta.abstract), abstractEnv);
+      if (!hasCitation(abstractTokens)) abstractTokens = undefined;
+    }
+    const references = env.citations && formatCitations(abstractTokens ? [...abstractTokens, ...tokens] : tokens, env);
     const main = md.renderer.render(tokens, md.options, env);
     // the bibliography is part of the text: the last thing in <main>
     const heading = scalar(meta["reference-section-title"]) ?? env.citations?.heading ?? "References";
@@ -629,8 +639,11 @@
       ? `<section class="bibliography" role="doc-bibliography">\n<h2>${escapeHtml(heading)}</h2>\n${references.bibliography}</section>\n`
       : "";
     const model = { meta: plainData(meta), ids: Object.fromEntries(env.ids ?? []) };
+    if (abstractTokens) model.rendered = { abstract: md.renderer.render(abstractTokens, md.options, abstractEnv) };
     return { body_html: main + bibliography, model, errors: [...errors, ...(references?.errors ?? [])] };
   }
+
+  const hasCitation = (tokens) => tokens.some((token) => token.type === "citation" || (token.children && hasCitation(token.children)));
 
   // The model must survive JSON unchanged, so a date that YAML parsed (`date: 2026-12-05`) becomes the
   // string the header would show for it (JSON would turn the Date into a full timestamp).
@@ -682,7 +695,7 @@
         .map((a) => (scalar(a) != null ? { name: prepare(a) } : prepare(a)))
         .filter((a) => a && typeof a === "object" && !Array.isArray(a) && Object.keys(a).length);
     }
-    if (scalar(meta.abstract) != null) variables.abstract = md.render(scalar(meta.abstract), { ...env });
+    if (scalar(meta.abstract) != null) variables.abstract = model.rendered?.abstract ?? md.render(scalar(meta.abstract), { ...env });
     const used = shownKeys(meta);
     variables.fields = Object.entries(meta)
       .filter(([key, value]) => !used.has(key) && /^[A-Za-z][\w-]*$/.test(key) && (Array.isArray(value) || scalar(value) != null))
@@ -695,7 +708,8 @@
   }
 
   // The default title block as HTML: what `$header()$` inserts.
-  const headerHtml = ({ model }) => renderHeader(model.meta, { knownIds: new Map(Object.entries(model.ids ?? {})) });
+  const headerHtml = ({ model }) =>
+    renderHeader(model.meta, { knownIds: new Map(Object.entries(model.ids ?? {})), abstractHtml: model.rendered?.abstract });
 
   // The document: { html, meta, errors }, the two steps above in one.
   function renderDocument(source, options = {}) {

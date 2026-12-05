@@ -224,8 +224,8 @@ The goal for now is a complete prototype; performance work comes last.
    - [x] citations `[@key, p. 3]`, `@key`, `[-@key]` and a bibliography from a CSL JSON file with citeproc-js,
      in document order, with CSL styles and locales (`public/citations.js`, glue in `markdown.js`)
    - [x] a `.bib` (BibTeX) file as the bibliography, converted to CSL JSON by citation-js
-   - [ ] citations in the abstract and other front matter fields (they are not formatted yet)
-   - [ ] a golden document with citations (the golden helper must prepare the citations first, which is async)
+   - [x] citations in the abstract (formatted in document order, before the body; the HTML is in `model.rendered.abstract`); other front matter fields do not take citations
+   - [x] a golden document with citations (`test/golden/citations.md`; the golden helper prepares them, which is async)
 3. **One pipeline for the page and the command line**
    - [x] `public/pipeline.js`: `build(workspace) → { html, css, errors }`, the page's `buildOutput` moved out of `app.js`
    - [x] the page uses it

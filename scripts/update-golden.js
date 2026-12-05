@@ -6,9 +6,11 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { goldenOutputs, goldenNames, goldenDir } = require("../test/golden-helpers.js");
 
+(async () => {
 for (const name of goldenNames()) {
-  const { html, model } = goldenOutputs(name);
+  const { html, model } = await goldenOutputs(name);
   fs.writeFileSync(path.join(goldenDir, `${name}.html`), html);
   fs.writeFileSync(path.join(goldenDir, `${name}.model.json`), `${JSON.stringify(model, null, 2)}\n`);
   console.log(`updated ${name}`);
 }
+})();

@@ -118,7 +118,7 @@ async function run(argv, { stderr = process.stderr } = {}) {
   return { output: out, errors, log: result.log, pages: result.pages };
 }
 
-module.exports = { run, readWorkspace };
+module.exports = { run, readWorkspace, citationLoaders };
 
 if (require.main === module) {
   run(process.argv.slice(2)).then(

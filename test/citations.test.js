@@ -229,3 +229,21 @@ test("BibTeX is not loaded for a CSL JSON bibliography", async () => {
   });
   assert.equal(loaded, false);
 });
+
+test("citations in the abstract come first in the order and are formatted", async () => {
+  const pipeline = require("../public/pipeline.js");
+  const bibJson = JSON.stringify([
+    { id: "b", type: "book", author: [{ family: "Beta", given: "B" }], issued: { "date-parts": [[2001]] }, title: "B" },
+    { id: "a", type: "book", author: [{ family: "Alpha", given: "A" }], issued: { "date-parts": [[2000]] }, title: "A" },
+  ]);
+  const files = new Map([["assets/r.json", { contents: Buffer.from(bibJson).toString("base64") }]]);
+  const r = await pipeline.build({
+    source: "---\ntitle: T\nbibliography: assets/r.json\nabstract: We follow @a and cite [@b].\n---\n\n# H {#sec-h}\n\nBody cites @b.\n",
+    name: "n", template: "", styleValues: {}, files,
+  }, { citationLoaders: require("../scripts/helium.js").citationLoaders });
+  assert.deepEqual(r.errors, []);
+  assert.match(r.html, /<div class="abstract">\n<p>We follow <span class="citation">Alpha \(2000\)<\/span> and cite <span class="citation">\(Beta, 2001\)<\/span>\.<\/p>/);
+  assert.match(r.html, /Body cites <span class="citation">Beta \(2001\)<\/span>\./);
+  const bib = r.html.slice(r.html.indexOf('role="doc-bibliography"'));
+  assert.ok(bib.indexOf("Alpha") < bib.indexOf("Beta"));
+});
