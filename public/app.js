@@ -150,7 +150,7 @@
     ? HeliumPlainEditor.create($("editor-host"), { value: state.source, onSave: saveEditor })
     : CodeMirror($("editor-host"), {
     value: state.source,
-    mode: "markdown",
+    mode: "helium-markdown",
     lineNumbers: !narrow.matches,
     lineWrapping: true,
     styleActiveLine: true,
