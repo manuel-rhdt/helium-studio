@@ -88,7 +88,7 @@
       if (name === "document.html" || name === "document.css") {
         await assetReady;
         const href = stylesheetName();
-        const { html, css } = buildOutput(href);
+        const { html, css } = await buildOutput(href);
         if (name === "document.html") download(`${fileStem()}-${name}`, html, "text/html;charset=utf-8");
         else download(href, (await HeliumFonts.embedStylesheet(css)).css, "text/css;charset=utf-8");
         return;
@@ -169,27 +169,48 @@
   let sourceView = "markdown";
 
   // the title of the PDF: the front matter's, else the first heading, else the project name
-  function documentTitle(meta) {
+  function documentTitle(meta, source, name) {
     const title = typeof meta?.title === "string" ? meta.title.replace(/[*_`$]/g, "") : "";
-    return title || HeliumMarkdown.headings(markdownDoc.getValue())[0]?.text || state.name;
+    return title || HeliumMarkdown.headings(source)[0]?.text || name;
   }
 
-  // The complete HTML document that is sent to helium.
-  // also returns the problems of the Markdown (front matter that is not valid YAML) for the log
-  function buildOutput(stylesheetHref) {
-    const { html, meta, errors } = HeliumMarkdown.renderDocument(markdownDoc.getValue(), {
+  // The shared HTML for export and layout, with diagnostics for the compile log.
+  async function buildOutput(stylesheetHref) {
+    const source = markdownDoc.getValue();
+    const { template, name, styleValues } = state;
+    const values = { ...styleValues };
+    const assets = new Map(workspaceAssets);
+    const frontMatter = HeliumMarkdown.splitFrontMatter(source);
+    let citations;
+    if (Object.hasOwn(frontMatter.meta, "bibliography")) {
+      try {
+        citations = await HeliumCitations.prepare(frontMatter.meta, (path) => {
+          const file = assets.get(path);
+          if (file) return new TextDecoder("utf-8", { fatal: true }).decode(HeliumAssets.decode(file.contents));
+        });
+      } catch (error) {
+        frontMatter.errors.push(`citations: ${error.message}`);
+      }
+    }
+    const { html, meta, errors } = HeliumMarkdown.renderDocument(source, {
+      frontMatter,
+      citations,
       sourceLines: GPU,
-      resolveImage: (src) => HeliumAssets.imageUrl(src, workspaceAssets),
+      resolveImage: (src) => HeliumAssets.imageUrl(src, assets),
     });
     const lang = typeof meta.lang === "string" && /^[A-Za-z]{2,3}(-[A-Za-z0-9]+)*$/.test(meta.lang) ? meta.lang : "en";
-    const output = HeliumStyles.documentParts(html, state.template, state.styleValues, documentTitle(meta), lang, stylesheetHref);
+    const output = HeliumStyles.documentParts(html, template, values, documentTitle(meta, source, name), lang, stylesheetHref);
     return { ...output, errors };
   }
 
-  function refreshHtmlView() {
+  let htmlRevision = 0;
+  async function refreshHtmlView() {
     if (sourceView !== "html") return;
+    const revision = ++htmlRevision;
+    const { html } = await buildOutput(stylesheetName());
+    if (sourceView !== "html" || revision !== htmlRevision) return;
     const scroll = editor.getScrollInfo();
-    htmlDoc.setValue(buildOutput(stylesheetName()).html);
+    htmlDoc.setValue(html);
     editor.scrollTo(scroll.left, scroll.top);
   }
 
@@ -703,7 +724,7 @@
 
     await assetReady;
     // Google Fonts that the style names are fetched (once, then cached) and embedded for the renderer
-    const { html, errors: markdownErrors } = buildOutput();
+    const { html, errors: markdownErrors } = await buildOutput();
     const fonts = await HeliumFonts.embed(html);
     const result = GPU ? await renderOnGpu(fonts.html) : await renderInWorker(fonts.html);
     if (markdownErrors.length || fonts.warnings.length) {

@@ -267,9 +267,45 @@
     if (state.src.charCodeAt(state.pos) !== 0x40) return false;
     if (state.pos > 0 && /[\w@.-]/.test(state.src[state.pos - 1])) return false; // ada@sec-x.org
     const m = state.src.slice(state.pos, state.posMax).match(XREF);
-    if (!m) return false;
+    if (!m || state.env.citations?.has(m[1])) return false; // a key of the bibliography is a citation
     if (!silent) state.push("xref", "a", 0).meta = { id: m[1] };
     state.pos += m[0].length;
+    return true;
+  }
+
+  const CITE_KEY = "[\\p{L}\\p{N}_](?:[\\p{L}\\p{N}_.:/+-]*[\\p{L}\\p{N}_])?";
+  const citeItem = new RegExp(`^(-?)@(${CITE_KEY})(?:\\s*,\\s*(?:(?:pp?\\.)\\s*)?([0-9][0-9–—, -]*))?$`, "u");
+  const narrativeCite = new RegExp(`^@(${CITE_KEY})`, "u");
+
+  function citation(state, silent) {
+    const context = state.env.citations;
+    if (!context || state.linkLevel) return false;
+    const source = state.src.slice(state.pos, state.posMax);
+    let items;
+    let raw;
+    let narrative = false;
+    if (source.startsWith("[")) {
+      const cluster = source.match(/^\[(-?@[^\[\]\n]+)\]/);
+      if (!cluster) return false;
+      raw = cluster[0];
+      items = cluster[1].split(";").map((part) => {
+        const match = part.trim().match(citeItem);
+        if (!match) return null;
+        const [, suppress, id, locator] = match;
+        return { id, ...(locator ? { label: "page", locator: locator.trim() } : {}), ...(suppress ? { "suppress-author": true } : {}) };
+      });
+      if (items.some((item) => !item)) return false;
+      if (items.length === 1 && !context.has(items[0].id) && XREF.test(`@${items[0].id}`)) return false;
+    } else {
+      if (context.noteStyle || !source.startsWith("@") || /[\p{L}\p{N}_@.\[-]/u.test(state.src[state.pos - 1] ?? "")) return false;
+      const match = source.match(narrativeCite);
+      if (!match || !context.has(match[1])) return false;
+      [raw] = match;
+      items = [{ id: match[1] }];
+      narrative = true;
+    }
+    if (!silent) state.push("citation", "span", 0).meta = { items, raw, narrative };
+    state.pos += raw.length;
     return true;
   }
 
@@ -346,6 +382,7 @@
   md.core.ruler.push("div_heads", divHeads);
   md.inline.ruler.push("bracketed_span", bracketedSpan);
   md.inline.ruler.after("escape", "xref", crossReference);
+  md.inline.ruler.after("image", "citation", citation);
   md.use(footnotePlugin);
   md.use(deflistPlugin);
   md.use(attrsPlugin, { leftDelimiter: "{", rightDelimiter: "}", allowedAttributes: [] });
@@ -400,6 +437,15 @@
     return `<a class="${classes.join(" ")}" href="#${escapeHtml(id)}"><span class="xref-id">${escapeHtml(id)}</span></a>`;
   };
 
+  md.renderer.rules.citation = (tokens, index, options, env) => {
+    const { html, raw, noteIndex } = tokens[index].meta;
+    if (html == null) return escapeHtml(raw);
+    if (env.citations.noteStyle && !env.inFootnote) {
+      return `<span class="footnote" id="csl-note-${noteIndex}" role="doc-footnote" data-footnote-number="${noteIndex}">${html}</span>`;
+    }
+    return `<span class="citation">${html}</span>`;
+  };
+
   // Keep the plugin's Markdown parsing and move its collected bodies to their first call.
   // Span-based blocks keep the surrounding paragraph valid HTML when a note contains paragraphs or lists.
   md.core.ruler.push("native_footnotes", (state) => {
@@ -434,15 +480,48 @@
 
   md.renderer.rules.footnote_ref = (tokens, index, options, env, self) => {
     const { id, subId = 0 } = tokens[index].meta;
-    const number = id + 1;
+    const anchor = id + 1;
+    const number = env.noteNumbers?.get(id) ?? anchor;
     const note = env.nativeFootnotes?.get(id);
     if (!note) {
-      return `<sup class="footnote-ref"><a href="#fn${number}" id="fnref${number}:${subId}">${number}</a></sup>`;
+      return `<sup class="footnote-ref"><a href="#fn${anchor}" id="fnref${anchor}:${subId}">${number}</a></sup>`;
     }
     env.nativeFootnotes.delete(id);
     const body = self.render(note, options, { ...env, inFootnote: true }).trim();
-    return `<span class="footnote" id="fn${number}" role="doc-footnote" data-footnote-number="${number}">${body}</span>`;
+    return `<span class="footnote" id="fn${anchor}" role="doc-footnote" data-footnote-number="${number}">${body}</span>`;
   };
+
+  function formatCitations(tokens, env) {
+    const clusters = [];
+    const notes = new Map();
+    let number = 0;
+    const visit = (tokens, noteIndex = 0) => {
+      for (const token of tokens) {
+        if (token.type === "citation") {
+          const cluster = token.meta;
+          cluster.noteIndex = env.citations.noteStyle
+            ? noteIndex || (cluster.items.every(({ id }) => env.citations.has(id)) ? ++number : 0)
+            : 0;
+          clusters.push(cluster);
+        } else if (token.type === "footnote_ref" && !notes.has(token.meta.id)) {
+          const id = token.meta.id;
+          notes.set(id, ++number);
+          visit(env.nativeFootnotes?.get(id) ?? [], number);
+        } else if (token.children && token.type !== "image") {
+          visit(token.children, noteIndex);
+        }
+      }
+    };
+    visit(tokens);
+    try {
+      const { bibliography, errors } = env.citations.format(clusters);
+      if (env.citations.noteStyle) env.noteNumbers = notes;
+      return { bibliography, errors };
+    } catch (error) {
+      for (const cluster of clusters) delete cluster.html;
+      return { bibliography: "", errors: [`citations: ${error.message}`] };
+    }
+  }
 
   // ---------- front matter ----------
 
@@ -493,6 +572,9 @@
   function renderHeader(meta, env = {}) {
     const parts = [];
     const used = new Set(["title", "subtitle", "author", "authors", "date", "abstract", "lang"]);
+    if (Object.hasOwn(meta, "bibliography")) {
+      for (const key of ["bibliography", "csl", "reference-section-title"]) used.add(key);
+    }
     if (scalar(meta.title) != null) parts.push(`<h1 class="title">${inlineLines(meta.title, env)}</h1>\n`);
     if (scalar(meta.subtitle) != null) parts.push(`<p class="subtitle">${inlineLines(meta.subtitle, env)}</p>\n`);
     if (meta.author != null || meta.authors != null) parts.push(renderAuthors(meta.author ?? meta.authors, env));
@@ -512,14 +594,25 @@
   //                meta  the front matter as parsed (title, author, abstract, ...), unrendered
   //                ids   the target index: every id of the text with the tag of its element,
   //                      for cross-references and, later, tables of contents
-  //   errors     problems to show in the log (front matter that is not valid YAML)
+  //   errors     problems to show in the log (front matter that is not valid YAML, unknown citation keys)
+  // `options.frontMatter` is a splitFrontMatter() result made earlier (the page needs the front matter to
+  // prepare the citations, see citations.js), and `options.citations` the prepared citations.
+  // The bibliography is the last element of body_html.
   // Everything after it (the title block, the shell, the style sheets) takes only these three.
   // `options.sourceLines` marks the blocks with the lines they came from (see `source_lines`).
   function renderBody(source, options = {}) {
-    const { meta, body, errors } = splitFrontMatter(source);
-    const env = { sourceLines: Boolean(options.sourceLines), resolveImage: options.resolveImage };
-    const body_html = md.render(body, env);
-    return { body_html, model: { meta: plainData(meta), ids: Object.fromEntries(env.ids ?? []) }, errors };
+    const { meta, body, errors } = options.frontMatter ?? splitFrontMatter(source);
+    const env = { sourceLines: Boolean(options.sourceLines), resolveImage: options.resolveImage, citations: options.citations };
+    const tokens = md.parse(body, env);
+    const references = env.citations && formatCitations(tokens, env);
+    const main = md.renderer.render(tokens, md.options, env);
+    // the bibliography is part of the text: the last thing in <main>
+    const heading = scalar(meta["reference-section-title"]) ?? env.citations?.heading ?? "References";
+    const bibliography = references?.bibliography
+      ? `<section class="bibliography" role="doc-bibliography">\n<h2>${escapeHtml(heading)}</h2>\n${references.bibliography}</section>\n`
+      : "";
+    const model = { meta: plainData(meta), ids: Object.fromEntries(env.ids ?? []) };
+    return { body_html: main + bibliography, model, errors: [...errors, ...(references?.errors ?? [])] };
   }
 
   // The model must survive JSON unchanged, so a date that YAML parsed (`date: 2026-12-05`) becomes the

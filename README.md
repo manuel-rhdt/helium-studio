@@ -61,9 +61,10 @@ JavaScript tooling already supports well, and does not have to match Pandoc exac
   conversion and becomes the equation's id; `\tag` overrides the number. Math macros (`\newcommand`) come from a
   `macros` field in the front matter or a workspace file and are passed to Temml's macro option. To verify:
   that Temml's macro support covers the commands authors use.
-- **Citations:** `[@doe2024, pp. 12–14; @roe2021]`, `@doe2024` and `[-@doe2024]`, as now. The bibliography is
-  a `.bib` (BibTeX) or CSL JSON file in the workspace, since LaTeX authors already have `.bib` files. The style
-  is a CSL file. To verify: the bundle cost of a BibTeX parser (for example citation-js).
+- **Citations:** `[@doe2024, pp. 12–14; @roe2021]`, `@doe2024` and `[-@doe2024]` (implemented, see
+  "Citations and bibliographies"). The bibliography is a CSL JSON file in the workspace today. A `.bib`
+  (BibTeX) file is planned, since LaTeX authors already have those. To verify: the bundle cost of a BibTeX
+  parser (for example citation-js). The style is a CSL file.
 - **Cross-references:** ordinary links, `[](#eq-gauss)` or `[Theorem](#thm-main)`. If the link text is empty
   it is filled with the generated label ("Equation 3", "Section 2.1"). The id's prefix (`eq-`, `sec-`,
   `thm-`, `fig-`, `tbl-`, ...) selects the kind. Because citations and cross-references use different
@@ -216,8 +217,12 @@ are the plan, and the sections above say what each one means. The next unchecked
      first label names the equation and all are removed from the TeX (row labels in `aligned` are not supported)
    - [x] link-form cross-references: `[](#eq-gauss)` is the same reference as `@eq-gauss`; a link with text
      stays a link. (The text is still made by the style sheet until the next item moves it into the pipeline.)
-   - [ ] bibliography from `.bib` or CSL JSON, citations `[@key, p. 3]`, citeproc-js in document order
-   - [ ] the regression document gains citations, a bibliography and a link-form cross-reference
+   - [x] citations `[@key, p. 3]`, `@key`, `[-@key]` and a bibliography from a CSL JSON file with citeproc-js,
+     in document order, with CSL styles and locales (`public/citations.js`, glue in `markdown.js`)
+   - [ ] a `.bib` (BibTeX) file as the bibliography
+   - [ ] citeproc-js vendored into `public/` instead of loaded from jsDelivr (see "Citations and bibliographies")
+   - [ ] citations in the abstract and other front matter fields (they are not formatted yet)
+   - [ ] a golden document with citations (the golden helper must prepare the citations first, which is async)
 3. [ ] **Worker and caching:** the whole pipeline runs in the worker; each stage is cached by input hash
 4. **Front matter and the shell**
    - [ ] YAML 1.2 core schema, every field reaches the template, inline Markdown in strings (math in titles)
@@ -319,6 +324,46 @@ Workspace files are cached in the browser alongside the local draft. **Export �
 them in the JSON backup. In a linked GitHub project, **Save** commits the files as ordinary binaries
 under its `assets/` directory, and **Open project** restores them from the same commit as the document.
 A file you remove from the workspace is removed from the GitHub project on the next Save.
+
+### Citations and bibliographies
+
+Export your references as **CSL JSON** from your reference manager and add the file using the **Files**
+sidebar. Put its workspace path in the front matter of `main.md`.
+
+```markdown
+---
+bibliography: assets/references.json
+---
+
+See [@doe2024, pp. 12–14; @roe2021]. As @doe2024 shows, [-@roe2021] ...
+```
+
+The `id` of each CSL JSON entry is the citation key. `[@a; @b, pp. 3–4]` is a parenthetical citation (a
+locator is `p.` or `pp.` and digits, or just digits), `@a` a narrative one in an in-text style ("Doe (2024)"), and
+`[-@a]` leaves out the author. In a note style, citations become notes that are numbered together with the
+Markdown footnotes. A bracketed citation with a key that is not in the bibliography stays as written and is
+named in the log; a narrative `@word` that is not a key is ordinary text, and so are citations inside code,
+links and `\[`. A key of the bibliography wins over a cross-reference such as `@thm:doe`.
+
+The bibliography is added at the end of the document, headed "References" (in the language of `lang`;
+`reference-section-title` changes it). The default is a simple author–date style (`public/csl/author-date.csl`).
+For a journal's or publisher's style, add an independent `.csl` file from the
+[CSL style repository](https://www.zotero.org/styles) to **Files** and set `csl: assets/your-style.csl`. Set
+`lang` to a language tag such as `fr-CA`, `cy` or `pt-BR` for localized terms; a style's `default-locale`
+takes precedence, an unlisted dialect falls back to the language's primary one, and a language without a
+locale uses US English. Missing files and unknown keys appear in the compile log.
+
+[citeproc-js](https://citeproc-js.readthedocs.io/) is loaded when a document first has a `bibliography`, as an
+ES module from jsDelivr at the pinned version 2.4.63. A module import cannot carry an integrity hash, so this
+runs code from that CDN; vendoring it into `public/` is on the to-do list. The locale files are fetched from
+jsDelivr as well, at a pinned commit of the CSL locales repository, only for the languages the document and the
+style need, so those requests tell jsDelivr which languages are used. `public/csl/locales-en-US.xml` and
+`locales.json` are kept locally. The
+[CSL locales](https://github.com/citation-style-language/locales/tree/1d8cae8dcf374f0afc637d4b2085ccba99efde97)
+are by the [Citation Style Language project](https://citationstyles.org/) and its contributors and are
+distributed under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). Text that the style
+produces is filtered: only formatting elements and `https` links are kept, so a reference cannot bring other
+elements or attributes into the document.
 
 ### GitHub projects
 
@@ -490,6 +535,9 @@ does the same works; opening `index.html` from `file://` does not, because modul
 npm ci && npm test                 # Node 22; needs public/umbruch for the render tests, which are skipped without it
 node scripts/update-golden.js      # after a change that is meant to alter the golden corpus; review the diff
 ```
+
+`test/citations.test.js` covers the citations with `citeproc` from `node_modules` and the locale files of
+`test/fixtures/csl/` (the real ones, at the pinned commit), so it needs no network.
 
 `test/golden/*.md` are the corpus: the four template examples and `regression.md`, which has a labelled
 equation, cross-references (one to a missing target), a theorem, a figure and a table with captions, a code
