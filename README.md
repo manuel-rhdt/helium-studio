@@ -99,6 +99,10 @@ to a file to add its relative path in the editor. For a PNG, JPEG, or SVG, this 
 such as `![Diagram](assets/diagram.png)`, which appears in the preview and PDF. Other files are inserted
 as links and can be downloaded from the Files tab.
 
+Choose **Download web images** to save external Markdown images under `assets/` and update their
+references in the editor. It supports PNG, JPEG, and SVG images from hosts that allow the browser
+to read them. Helium Studio leaves the original references in place for failed downloads.
+
 Workspace files are cached in the browser alongside the local draft. **Export → Everything** includes
 them in the JSON backup. In a linked GitHub project, **Save** commits the files as ordinary binaries
 under its `assets/` directory, and **Open project** restores them from the same commit as the document.

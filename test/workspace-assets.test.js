@@ -36,3 +36,105 @@ test("workspace backups round-trip attachments, including an explicit empty file
   assert.deepEqual(parse(workspace.serialize(doc, [])), { ...doc, assets: [] });
   assert.deepEqual(parse(workspace.serialize(doc)), doc);
 });
+
+test("localization rewrites image destinations and shared image references without editing ordinary links", () => {
+  const source = [
+    '![Two [words]](<https://example.test/a%20b.png> "Inline title")',
+    '![Diagram][shared] [Read more][shared]',
+    '![shared][] ![shared]',
+    '',
+    '[shared]: https://example.test/ref.svg "Repeated \\"title\\""',
+  ].join("\r\n");
+  const references = markdown.webImages(source);
+  assert.deepEqual(references.map(({ href }) => href), [
+    "https://example.test/a%20b.png", ...Array(3).fill("https://example.test/ref.svg"),
+  ]);
+  const paths = new Map([
+    ["https://example.test/a%20b.png", "assets/a%20b.png"],
+    ["https://example.test/ref.svg", "assets/ref.svg"],
+  ]);
+  const updated = markdown.rewriteImages(source, references, paths);
+  assert.ok(updated.includes('![Two [words]](<assets/a%20b.png> "Inline title")'));
+  assert.ok(updated.includes('![Diagram](assets/ref.svg "Repeated \\"title\\"") [Read more][shared]'));
+  assert.ok(updated.includes('![shared](assets/ref.svg "Repeated \\"title\\"") ![shared](assets/ref.svg "Repeated \\"title\\"")'));
+  assert.ok(updated.endsWith(source.split("\r\n").at(-1)));
+  assert.equal((updated.match(/\r\n/g) ?? []).length, 4);
+});
+
+test("only live Markdown image tokens are considered for downloading", () => {
+  const source = [
+    "---",
+    'abstract: "![Metadata](https://example.test/metadata.png)"',
+    "---",
+    "",
+    "[Link](https://example.test/link.png)",
+    "`![Inline code](https://example.test/code.png)`",
+    '\\![Escaped](https://example.test/escaped.png)',
+    "<!-- ![Hidden](https://example.test/hidden.png) -->",
+    "",
+    "```md",
+    "![Literal](https://example.test/literal.png)",
+    "```",
+    "",
+    "> ![Web image](//example.test/actual.png)",
+    "",
+    "![Local](assets/existing.png)",
+    "",
+    "Note.[^figure]",
+    "",
+    "[^figure]: ![Footnote](https://example.test/footnote.png)",
+  ].join("\n");
+  assert.deepEqual(markdown.webImages(source).map(({ href }) => href), [
+    "//example.test/actual.png", "https://example.test/footnote.png",
+  ]);
+});
+
+test("localization preserves the original blockquote prefixes and multiline image title", () => {
+  const source = '> ![A figure](\n>   <https://example.test/figure.png>\n>   "Caption"\n> )';
+  const references = markdown.webImages(source);
+  assert.equal(references.length, 1);
+  const paths = new Map([["https://example.test/figure.png", "assets/figure.png"]]);
+  assert.equal(markdown.rewriteImages(source, references, paths),
+    source.replace("https://example.test/figure.png", "assets/figure.png"));
+});
+
+test("downloads each URL once, keeps bytes, and chooses filenames without overwriting existing assets", async () => {
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+  const github = "https://github.com/owner/repo/raw/main/chart.png";
+  const requests = [];
+  const { files, paths, failures } = await assets.downloadWebImages(
+    [github, github, "https://example.test/chart?format=png"], ["assets/Chart.PNG"],
+    { fetch: async (url, options) => {
+      requests.push({ url, options });
+      return new Response(png, { headers: { "Content-Type": "application/octet-stream" } });
+    } },
+  );
+  assert.deepEqual(requests.map(({ url }) => url), [
+    "https://raw.githubusercontent.com/owner/repo/main/chart.png", "https://example.test/chart?format=png",
+  ]);
+  assert.ok(requests.every(({ options }) => options.credentials === "omit" && options.referrerPolicy === "no-referrer"));
+  assert.deepEqual(files.map(({ path }) => path), ["assets/chart-2.png", "assets/chart-3.png"]);
+  assert.ok(files.every(({ contents }) => contents === png.toString("base64")));
+  assert.equal(paths.get(github), "assets/chart-2.png");
+  assert.deepEqual(failures, []);
+});
+
+test("blocked downloads and non-image responses leave their Markdown references unchanged", async () => {
+  const source = [
+    "![Artwork](https://example.test/ready.svg)",
+    "![Blocked](https://example.test/blocked.png)",
+    "![Error page](https://example.test/html.png)",
+  ].join("\n\n");
+  const references = markdown.webImages(source);
+  const result = await assets.downloadWebImages(references.map(({ href }) => href), [], {
+    fetch: async (url) => {
+      if (url.endsWith("blocked.png")) throw new TypeError("Failed to fetch");
+      if (url.endsWith("html.png")) return new Response("<html>sign in</html>");
+      return new Response('<svg xmlns="http://www.w3.org/2000/svg"></svg>');
+    },
+  });
+  assert.deepEqual(result.files.map(({ path }) => path), ["assets/ready.svg"]);
+  assert.deepEqual(result.failures.map(({ url }) => url), references.slice(1).map(({ href }) => href));
+  assert.equal(markdown.rewriteImages(source, references, result.paths),
+    source.replace("https://example.test/ready.svg", "assets/ready.svg"));
+});

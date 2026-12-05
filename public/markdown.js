@@ -490,6 +490,99 @@
     return { html, meta, errors };
   }
 
+  function imageDestination(source, state, start) {
+    const labelEnd = md.helpers.parseLinkLabel(state, start + 1, false);
+    if (labelEnd < 0) return;
+    const suffix = labelEnd + 1;
+    const skipSpace = (offset) => {
+      while (offset < source.length && /[ \t\r\n]/.test(source[offset])) offset++;
+      return offset;
+    };
+    if (source[suffix] === "(") {
+      const from = skipSpace(suffix + 1);
+      const destination = md.helpers.parseLinkDestination(source, from, source.length);
+      if (!destination.ok) return;
+      const after = skipSpace(destination.pos);
+      const title = after > destination.pos && md.helpers.parseLinkTitle(source, after, source.length);
+      const end = title?.ok ? skipSpace(title.pos) : after;
+      if (source[end] !== ")") return;
+      const brackets = source[from] === "<";
+      return { from, to: destination.pos, end: end + 1, href: md.normalizeLink(destination.str),
+        replace: (path) => brackets ? `<${path}>` : path };
+    }
+
+    let to = suffix;
+    let label = source.slice(start + 2, labelEnd);
+    if (source[suffix] === "[") {
+      const referenceEnd = md.helpers.parseLinkLabel(state, suffix);
+      if (referenceEnd >= 0) {
+        to = referenceEnd + 1;
+        label = source.slice(suffix + 1, referenceEnd) || label;
+      }
+    }
+    const reference = state.env.references?.[md.utils.normalizeReference(label)];
+    if (!reference) return;
+    const title = reference.title
+      ? ` "${reference.title.replace(/&/g, "&amp;").replace(/["\\]/g, "\\$&")}"`
+      : "";
+    // Rewrite the image use, since other images and ordinary links can share its definition.
+    return { from: suffix, to, end: to, href: reference.href, replace: (path) => `(${path}${title})` };
+  }
+
+  function rewriteImages(source, references, hrefs) {
+    let result = "";
+    let cursor = 0;
+    for (const reference of references) {
+      const href = hrefs.get(reference.href);
+      if (!href) continue;
+      result += source.slice(cursor, reference.from) + reference.replace(href);
+      cursor = reference.to;
+    }
+    return result + source.slice(cursor);
+  }
+
+  function webImages(source) {
+    if (!source.includes("![")) return [];
+    const env = {};
+    md.parse(splitFrontMatter(source).body, env);
+    // Blockquotes strip their markers before inline parsing. Blank the markers without
+    // moving offsets so a multiline image destination can still map to the original source.
+    const inlineSource = source.replace(/^([ \t]*(?:>[ \t]*)+)/gm, (prefix) => " ".repeat(prefix.length));
+    const state = new md.inline.State(inlineSource, md, env, []);
+    let probePrefix = "https://helium-image-probe.invalid/";
+    while (source.includes(probePrefix)) probePrefix += "_/";
+    const candidates = [];
+    const probes = new Map();
+    for (let start = source.indexOf("!["); start !== -1;) {
+      const candidate = imageDestination(inlineSource, state, start);
+      if (candidate && /^(?:https?:)?\/\//i.test(candidate.href)) {
+        const probe = probePrefix + candidates.length;
+        probes.set(probe, candidate);
+        candidates.push({ ...candidate, href: probe });
+        start = source.indexOf("![", candidate.end);
+      } else {
+        start = source.indexOf("![", start + 2);
+      }
+    }
+    if (!candidates.length) return [];
+
+    // Parse once more with marked destinations. Only real image tokens survive this check,
+    // so the same syntax in code fences, inline code, HTML, and escaped text is ignored.
+    const marked = rewriteImages(source, candidates, new Map(candidates.map(({ href }) => [href, href])));
+    const markedEnv = {};
+    const tokens = md.parse(splitFrontMatter(marked).body, markedEnv);
+    const actual = new Set();
+    function collect(items) {
+      for (const token of items) {
+        if (token.type === "image") actual.add(token.attrGet("src"));
+        else if (token.children) collect(token.children);
+      }
+    }
+    collect(tokens);
+    for (const note of markedEnv.nativeFootnotes?.values() ?? []) collect(note);
+    return candidates.filter(({ href }) => actual.has(href)).map(({ href }) => probes.get(href));
+  }
+
   // Headings (level and text), used for the outline. Code blocks are skipped.
   function headings(source) {
     const result = [];
@@ -505,5 +598,5 @@
     return result;
   }
 
-  return { render: (source) => md.render(source), renderDocument, splitFrontMatter, headings, renderMath };
+  return { render: (source) => md.render(source), renderDocument, splitFrontMatter, headings, renderMath, webImages, rewriteImages };
 });

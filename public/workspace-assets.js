@@ -60,6 +60,79 @@
     return { path, id, sha, contents: encode(bytes) };
   }
 
+  function imageExtension(bytes) {
+    const png = [137, 80, 78, 71, 13, 10, 26, 10];
+    if (png.every((byte, i) => bytes[i] === byte)) return "png";
+    if (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return "jpg";
+    const prefix = new TextDecoder().decode(bytes.subarray(0, 4096));
+    if (/^\s*(?:(?:<\?xml[\s\S]*?\?>|<!--[\s\S]*?-->)\s*)*<svg(?:\s|>)/.test(prefix)) return "svg";
+    throw new Error("The response is not a PNG, JPEG, or SVG image.");
+  }
+
+  async function fetchImage(source, fetchFn) {
+    const original = new URL(source.startsWith("//") ? "https:" + source : source);
+    if (!["http:", "https:"].includes(original.protocol) || original.username || original.password) {
+      throw new Error("Use a public HTTP or HTTPS image URL.");
+    }
+    if (original.hash) throw new Error("This image uses a URL fragment.");
+
+    // A public GitHub raw link can be read directly from its raw host.
+    const github = original.origin === "https://github.com" && !original.search &&
+      original.pathname.match(/^\/([^/]+\/[^/]+)\/raw\/(.+)$/);
+    const url = github ? `https://raw.githubusercontent.com/${github[1]}/${github[2]}` : original.href;
+    let response;
+    try {
+      response = await fetchFn(url, {
+        credentials: "omit", referrerPolicy: "no-referrer", signal: AbortSignal.timeout?.(20000),
+      });
+    } catch (error) {
+      if (error.name === "TimeoutError") throw new Error("The download timed out.");
+      throw new Error("The browser could not download the image. The host may block cross-origin access.");
+    }
+    if (!response.ok) throw new Error(`The image server returned HTTP ${response.status}.`);
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    return { pathname: original.pathname, bytes, extension: imageExtension(bytes) };
+  }
+
+  function downloadedPath({ pathname, extension }, taken) {
+    let file = pathname.split("/").pop();
+    try {
+      file = decodeURIComponent(file);
+    } catch {
+      // Keep the escaped filename if the server provided an invalid escape.
+    }
+    let stem = file.replace(/\.[a-z\d]{1,8}$/i, "")
+      .replace(/[<>:"/\\|?*\x00-\x1f]/g, "-").replace(/^[.\s]+|[.\s]+$/g, "").slice(0, 100) || "image";
+    if (/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(stem)) stem = `image-${stem}`;
+    let path = `assets/${stem}.${extension}`;
+    for (let count = 2; taken.has(path.toLowerCase()); count++) path = `assets/${stem}-${count}.${extension}`;
+    taken.add(path.toLowerCase());
+    return path;
+  }
+
+  async function downloadWebImages(sources, existingPaths, { fetch: fetchFn = globalThis.fetch } = {}) {
+    const urls = [...new Set(sources)];
+    const taken = new Set(existingPaths.map((path) => path.toLowerCase()));
+    const files = [];
+    const paths = new Map();
+    const failures = [];
+    for (let start = 0; start < urls.length; start += 4) {
+      const batch = urls.slice(start, start + 4);
+      const results = await Promise.allSettled(batch.map((url) => fetchImage(url, fetchFn)));
+      for (const [i, result] of results.entries()) {
+        const url = batch[i];
+        if (result.status === "rejected") {
+          failures.push({ url, message: result.reason.message });
+          continue;
+        }
+        const file = await asset(downloadedPath(result.value, taken), result.value.bytes);
+        files.push(file);
+        paths.set(url, href(file.path));
+      }
+    }
+    return { files, paths, failures };
+  }
+
   function create(indexedDB) {
     let opening;
     function database() {
@@ -105,5 +178,5 @@
     return { put, get };
   }
 
-  return { validPath, imageType, href, imageUrl, decode, asset, create };
+  return { validPath, imageType, href, imageUrl, decode, asset, create, downloadWebImages };
 });
