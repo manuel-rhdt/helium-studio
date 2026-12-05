@@ -68,6 +68,10 @@
         </div>
         <p class="side-note" id="workspace-file-status" role="status"></p>
         <ul class="workspace-file-list" id="workspace-file-list" aria-label="Workspace files"></ul>
+        <div id="workspace-missing-box" hidden>
+          <p class="side-note">Referenced by the document but not in the workspace:</p>
+          <ul class="workspace-file-list" id="workspace-missing" aria-label="Missing files"></ul>
+        </div>
       </div>
       <div class="side-files">
         <select id="export-select" aria-label="Export">
@@ -182,6 +186,8 @@
   <script src="https://cdn.jsdelivr.net/npm/markdown-it-deflist@4.0.0/dist/markdown-it-deflist.min.js"></script>
 
   <script src="markdown.js"></script>
+  <script src="citations.js"></script>
+  <script src="template.js"></script>
   <script src="google-fonts.js"></script>
   <script src="style-groups.js"></script>
   <script src="styles.js"></script>
@@ -197,6 +203,7 @@
   <script src="storage.js"></script>
   <script src="workspace.js"></script>
   <script src="workspace-assets.js"></script>
+  <script src="pipeline.js"></script>
   <script src="scroll-map.js"></script>
   <script src="log-parse.js"></script>
   <script src="latency.js"></script>

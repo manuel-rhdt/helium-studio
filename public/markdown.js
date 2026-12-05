@@ -88,6 +88,9 @@
     return true;
   }
 
+  // \label{name} in TeX (not the end of a line break `\\`, which is followed by a label as text)
+  const MATH_LABEL = /(?<!\\)\\label\{([A-Za-z][\w:.-]*)\}/g;
+
   // A line starting with $$ opens display math that ends at the next line ending with $$
   // (which may be the same line).
   function mathBlock(state, startLine, endLine, silent) {
@@ -126,7 +129,15 @@
     state.line = nextLine + 1;
     const token = state.push("math_block", "math", 0);
     token.block = true;
-    token.content = lines.join("\n").trim();
+    // `\label{eq:gauss}` in the math names the equation as `{#eq:gauss}` after it does; the first label
+    // is the equation's id (an explicit {#id} wins) and all of them are removed from the TeX
+    let content = lines.join("\n").trim();
+    const labels = [...content.matchAll(MATH_LABEL)];
+    if (labels.length) {
+      label ??= labels[0][1];
+      content = content.replace(MATH_LABEL, "").replace(/[ \t]+$/gm, "").trim();
+    }
+    token.content = content;
     token.markup = "$$";
     token.meta = { id: label };
     token.map = [startLine, state.line];
@@ -251,14 +262,50 @@
   // (xref-level-<n> for a heading, xref-missing if there is no such id), and the style sheet writes
   // the text with target-counter(). The prefix is the kind of the element, as in Quarto.
   const XREF_KINDS = ["fig", "tbl", "eq", "sec", "thm", "lem", "cor", "prp", "cnj", "def", "exm", "exr"];
-  const XREF = new RegExp(`^@((?:${XREF_KINDS.join("|")})-[\\w:.-]*[\\w])`);
+  const XREF = new RegExp(`^@((?:${XREF_KINDS.join("|")})[-:][\\w:.-]*[\\w])`);
   function crossReference(state, silent) {
     if (state.src.charCodeAt(state.pos) !== 0x40) return false;
     if (state.pos > 0 && /[\w@.-]/.test(state.src[state.pos - 1])) return false; // ada@sec-x.org
     const m = state.src.slice(state.pos, state.posMax).match(XREF);
-    if (!m) return false;
+    if (!m || state.env.citations?.has(m[1])) return false; // a key of the bibliography is a citation
     if (!silent) state.push("xref", "a", 0).meta = { id: m[1] };
     state.pos += m[0].length;
+    return true;
+  }
+
+  const CITE_KEY = "[\\p{L}\\p{N}_](?:[\\p{L}\\p{N}_.:/+-]*[\\p{L}\\p{N}_])?";
+  const citeItem = new RegExp(`^(-?)@(${CITE_KEY})(?:\\s*,\\s*(?:(?:pp?\\.)\\s*)?([0-9][0-9–—, -]*))?$`, "u");
+  const narrativeCite = new RegExp(`^@(${CITE_KEY})`, "u");
+
+  function citation(state, silent) {
+    const context = state.env.citations;
+    if (!context || state.linkLevel) return false;
+    const source = state.src.slice(state.pos, state.posMax);
+    let items;
+    let raw;
+    let narrative = false;
+    if (source.startsWith("[")) {
+      const cluster = source.match(/^\[(-?@[^\[\]\n]+)\]/);
+      if (!cluster) return false;
+      raw = cluster[0];
+      items = cluster[1].split(";").map((part) => {
+        const match = part.trim().match(citeItem);
+        if (!match) return null;
+        const [, suppress, id, locator] = match;
+        return { id, ...(locator ? { label: "page", locator: locator.trim() } : {}), ...(suppress ? { "suppress-author": true } : {}) };
+      });
+      if (items.some((item) => !item)) return false;
+      if (items.length === 1 && !context.has(items[0].id) && XREF.test(`@${items[0].id}`)) return false;
+    } else {
+      if (context.noteStyle || !source.startsWith("@") || /[\p{L}\p{N}_@.\[-]/u.test(state.src[state.pos - 1] ?? "")) return false;
+      const match = source.match(narrativeCite);
+      if (!match || !context.has(match[1])) return false;
+      [raw] = match;
+      items = [{ id: match[1] }];
+      narrative = true;
+    }
+    if (!silent) state.push("citation", "span", 0).meta = { items, raw, narrative };
+    state.pos += raw.length;
     return true;
   }
 
@@ -335,10 +382,28 @@
   md.core.ruler.push("div_heads", divHeads);
   md.inline.ruler.push("bracketed_span", bracketedSpan);
   md.inline.ruler.after("escape", "xref", crossReference);
+  md.inline.ruler.after("image", "citation", citation);
   md.use(footnotePlugin);
   md.use(deflistPlugin);
   md.use(attrsPlugin, { leftDelimiter: "{", rightDelimiter: "}", allowedAttributes: [] });
   md.core.ruler.push("collect_ids", collectIds);
+
+  // A link without text whose target is an id of a known kind, `[](#eq-gauss)`, is a cross-reference like
+  // `@eq-gauss`: it gets the generated text. A link with text is the author's own and stays a link.
+  const LINK_XREF = new RegExp(`^#((?:${XREF_KINDS.join("|")})[-:][\\w:.-]*[\\w])$`);
+  md.core.ruler.push("link_xrefs", (state) => {
+    for (const block of state.tokens) {
+      const children = block.type === "inline" ? block.children : null;
+      for (let i = 0; children && i < children.length - 1; i++) {
+        if (children[i].type !== "link_open" || children[i + 1].type !== "link_close") continue;
+        const m = (children[i].attrGet("href") ?? "").match(LINK_XREF);
+        if (!m) continue;
+        const token = new state.Token("xref", "a", 0);
+        token.meta = { id: m[1] };
+        children.splice(i, 2, token);
+      }
+    }
+  });
 
   // With `env.sourceLines`, every block says which lines of the source it came from (`data-src-line`, and
   // `data-src-end`, which is the line after its last one; both from 0). The preview asks the layout where such elements were
@@ -365,11 +430,20 @@
   md.renderer.rules.xref = (tokens, index, options, env) => {
     const id = tokens[index].meta.id;
     const tag = env.ids?.get(id);
-    const kind = id.slice(0, id.indexOf("-"));
+    const kind = id.match(/^[a-z]+/)[0];
     const classes = ["xref", `xref-${kind}`];
     if (!tag) classes.push("xref-missing");
     else if (/^h[1-6]$/.test(tag)) classes.push(`xref-level-${tag.slice(1)}`);
     return `<a class="${classes.join(" ")}" href="#${escapeHtml(id)}"><span class="xref-id">${escapeHtml(id)}</span></a>`;
+  };
+
+  md.renderer.rules.citation = (tokens, index, options, env) => {
+    const { html, raw, noteIndex } = tokens[index].meta;
+    if (html == null) return escapeHtml(raw);
+    if (env.citations.noteStyle && !env.inFootnote) {
+      return `<span class="footnote" id="csl-note-${noteIndex}" role="doc-footnote" data-footnote-number="${noteIndex}">${html}</span>`;
+    }
+    return `<span class="citation">${html}</span>`;
   };
 
   // Keep the plugin's Markdown parsing and move its collected bodies to their first call.
@@ -406,15 +480,48 @@
 
   md.renderer.rules.footnote_ref = (tokens, index, options, env, self) => {
     const { id, subId = 0 } = tokens[index].meta;
-    const number = id + 1;
+    const anchor = id + 1;
+    const number = env.noteNumbers?.get(id) ?? anchor;
     const note = env.nativeFootnotes?.get(id);
     if (!note) {
-      return `<sup class="footnote-ref"><a href="#fn${number}" id="fnref${number}:${subId}">${number}</a></sup>`;
+      return `<sup class="footnote-ref"><a href="#fn${anchor}" id="fnref${anchor}:${subId}">${number}</a></sup>`;
     }
     env.nativeFootnotes.delete(id);
     const body = self.render(note, options, { ...env, inFootnote: true }).trim();
-    return `<span class="footnote" id="fn${number}" role="doc-footnote" data-footnote-number="${number}">${body}</span>`;
+    return `<span class="footnote" id="fn${anchor}" role="doc-footnote" data-footnote-number="${number}">${body}</span>`;
   };
+
+  function formatCitations(tokens, env) {
+    const clusters = [];
+    const notes = new Map();
+    let number = 0;
+    const visit = (tokens, noteIndex = 0) => {
+      for (const token of tokens) {
+        if (token.type === "citation") {
+          const cluster = token.meta;
+          cluster.noteIndex = env.citations.noteStyle
+            ? noteIndex || (cluster.items.every(({ id }) => env.citations.has(id)) ? ++number : 0)
+            : 0;
+          clusters.push(cluster);
+        } else if (token.type === "footnote_ref" && !notes.has(token.meta.id)) {
+          const id = token.meta.id;
+          notes.set(id, ++number);
+          visit(env.nativeFootnotes?.get(id) ?? [], number);
+        } else if (token.children && token.type !== "image") {
+          visit(token.children, noteIndex);
+        }
+      }
+    };
+    visit(tokens);
+    try {
+      const { bibliography, errors } = env.citations.format(clusters);
+      if (env.citations.noteStyle) env.noteNumbers = notes;
+      return { bibliography, errors };
+    } catch (error) {
+      for (const cluster of clusters) delete cluster.html;
+      return { bibliography: "", errors: [`citations: ${error.message}`] };
+    }
+  }
 
   // ---------- front matter ----------
 
@@ -426,13 +533,25 @@
     if (!m) return { meta: {}, body: String(source), errors: [] };
     let meta;
     try {
-      meta = yaml.load(m[1]);
+      meta = yaml.load(m[1], { schema: yaml.CORE_SCHEMA }); // YAML 1.2 core: a date stays the text that was written
     } catch (err) {
       return { meta: {}, body: blank(source, m[0]), errors: [`front matter: ${err.reason || err.message}${err.mark ? ` (line ${err.mark.line + 2})` : ""}`] };
     }
     if (meta == null) meta = {};
     if (typeof meta !== "object" || Array.isArray(meta)) return { meta: {}, body: String(source), errors: [] }; // not front matter
     return { meta, body: blank(source, m[0]), errors: [] };
+  }
+  // A YAML file that is a map (a defaults file): { meta, errors }, the errors naming the file.
+  function parseYamlMap(text, name) {
+    let meta;
+    try {
+      meta = yaml.load(String(text), { schema: yaml.CORE_SCHEMA });
+    } catch (err) {
+      return { meta: {}, errors: [`${name}: ${err.reason || err.message}${err.mark ? ` (line ${err.mark.line + 1})` : ""}`] };
+    }
+    if (meta == null) return { meta: {}, errors: [] };
+    if (typeof meta !== "object" || Array.isArray(meta)) return { meta: {}, errors: [`${name}: expected a map of fields`] };
+    return { meta, errors: [] };
   }
   const blank = (source, block) => "\n".repeat(block.split("\n").length - 1) + String(source).slice(block.length);
 
@@ -462,9 +581,17 @@
   // The front matter as <header>: title (h1.title), subtitle, authors, date, then every other field
   // with a text value as <div class="field">, in the order written, and the abstract last. `lang` is
   // the language of the document (for hyphenation) and not shown.
+  function shownKeys(meta) {
+    const used = new Set(["title", "subtitle", "author", "authors", "date", "abstract", "lang", "template", "defaults"]);
+    if (Object.hasOwn(meta, "bibliography")) {
+      for (const key of ["bibliography", "csl", "reference-section-title"]) used.add(key);
+    }
+    return used;
+  }
+
   function renderHeader(meta, env = {}) {
     const parts = [];
-    const used = new Set(["title", "subtitle", "author", "authors", "date", "abstract", "lang"]);
+    const used = shownKeys(meta);
     if (scalar(meta.title) != null) parts.push(`<h1 class="title">${inlineLines(meta.title, env)}</h1>\n`);
     if (scalar(meta.subtitle) != null) parts.push(`<p class="subtitle">${inlineLines(meta.subtitle, env)}</p>\n`);
     if (meta.author != null || meta.authors != null) parts.push(renderAuthors(meta.author ?? meta.authors, env));
@@ -474,20 +601,120 @@
       const html = Array.isArray(value) || scalar(value) != null ? inlineLines(value, env) : "";
       if (html) parts.push(`<div class="${key}">${html}</div>\n`);
     }
-    if (scalar(meta.abstract) != null) parts.push(`<div class="abstract">\n${md.render(scalar(meta.abstract), { ...env })}</div>\n`);
+    if (scalar(meta.abstract) != null) parts.push(`<div class="abstract">\n${env.abstractHtml ?? md.render(scalar(meta.abstract), { ...env })}</div>\n`);
     return parts.length ? `<header>\n${parts.join("")}</header>\n` : "";
   }
 
-  // The document: { html, meta, errors }. The html is the <header> made from the front matter (if any)
-  // and <main> with the text, so that a style sheet can treat the title block on its own.
+  // The boundary of the Markdown stage: { body_html, model, errors }.
+  //   body_html  the converted text (what goes inside <main>), without the title block
+  //   model      plain data about the document, serializable as JSON:
+  //                meta  the front matter as parsed (title, author, abstract, ...), unrendered
+  //                ids   the target index: every id of the text with the tag of its element,
+  //                      for cross-references and, later, tables of contents
+  //   errors     problems to show in the log (front matter that is not valid YAML, unknown citation keys)
+  // `options.frontMatter` is a splitFrontMatter() result made earlier (the page needs the front matter to
+  // prepare the citations, see citations.js), and `options.citations` the prepared citations.
+  // The bibliography is the last element of body_html.
+  // Everything after it (the title block, the shell, the style sheets) takes only these three.
   // `options.sourceLines` marks the blocks with the lines they came from (see `source_lines`).
+  function renderBody(source, options = {}) {
+    const { meta, body, errors } = options.frontMatter ?? splitFrontMatter(source);
+    const env = { sourceLines: Boolean(options.sourceLines), resolveImage: options.resolveImage, citations: options.citations };
+    const tokens = md.parse(body, env);
+    // An abstract with citations is part of the text for their order (it comes first) and is rendered here, with
+    // the ids of the text known; the header then takes the HTML from the model. Without citations it is
+    // rendered by the header on its own.
+    let abstractTokens;
+    let abstractEnv;
+    if (env.citations && scalar(meta.abstract) != null) {
+      abstractEnv = { citations: env.citations, knownIds: env.ids, resolveImage: options.resolveImage };
+      abstractTokens = md.parse(scalar(meta.abstract), abstractEnv);
+      if (!hasCitation(abstractTokens)) abstractTokens = undefined;
+    }
+    const references = env.citations && formatCitations(abstractTokens ? [...abstractTokens, ...tokens] : tokens, env);
+    const main = md.renderer.render(tokens, md.options, env);
+    // the bibliography is part of the text: the last thing in <main>
+    const heading = scalar(meta["reference-section-title"]) ?? env.citations?.heading ?? "References";
+    const bibliography = references?.bibliography
+      ? `<section class="bibliography" role="doc-bibliography">\n<h2>${escapeHtml(heading)}</h2>\n${references.bibliography}</section>\n`
+      : "";
+    const model = { meta: plainData(meta), ids: Object.fromEntries(env.ids ?? []) };
+    if (abstractTokens) model.rendered = { abstract: md.renderer.render(abstractTokens, md.options, abstractEnv) };
+    return { body_html: main + bibliography, model, errors: [...errors, ...(references?.errors ?? [])] };
+  }
+
+  const hasCitation = (tokens) => tokens.some((token) => token.type === "citation" || (token.children && hasCitation(token.children)));
+
+  // The model must survive JSON unchanged, so a date that YAML parsed (`date: 2026-12-05`) becomes the
+  // string the header would show for it (JSON would turn the Date into a full timestamp).
+  function plainData(value) {
+    if (value instanceof Date) return value.toISOString().slice(0, 10);
+    if (Array.isArray(value)) return value.map(plainData);
+    if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, plainData(v)]));
+    return value;
+  }
+
+  // The HTML document of a { body_html, model }: the <header> made from the front matter (if any) and
+  // <main> with the text, so that a style sheet can treat the title block on its own. The header is
+  // rendered from the model alone, so it can refer to the text (e.g. "see @tbl-results").
+  const DEFAULT_SHELL = "$header()$<main>\n$body$</main>\n";
+  function assemble({ body_html, model }) {
+    return `${headerHtml({ model })}<main>\n${body_html}</main>\n`;
+  }
+
+  // The variables of a shell template (template.js) for a { body_html, model }. All text is HTML: strings are
+  // inline Markdown (so they are escaped), `abstract` is block Markdown, lists and maps keep their shape, and
+  // booleans stay booleans (`$if(toc)$`). Every field of the front matter is a variable by its own name, then
+  // these are set over them:
+  //   body        body_html
+  //   title, subtitle, date   inline HTML (with <br> between the lines)
+  //   pagetitle   the title as plain text, escaped, for <title>
+  //   author      a list of maps ({ name, affiliation, email, ... }), also for `authors` and for a bare name
+  //   abstract    block HTML
+  //   fields      [{ key, html }] for the other fields with a text value, in the order written
+  //   lang        the language code
+  function templateVariables({ body_html, model }) {
+    const env = { knownIds: new Map(Object.entries(model.ids ?? {})) };
+    const meta = model.meta ?? {};
+    const prepare = (value) => {
+      if (Array.isArray(value)) return value.map(prepare).filter((v) => v !== undefined);
+      if (typeof value === "boolean") return value;
+      if (value && typeof value === "object") {
+        return Object.fromEntries(Object.entries(value).filter(([k]) => /^[A-Za-z][\w-]*$/.test(k)).map(([k, v]) => [k, prepare(v)]).filter(([, v]) => v !== undefined));
+      }
+      return scalar(value) == null ? undefined : inlineLines(value, env);
+    };
+    const variables = {};
+    for (const [key, value] of Object.entries(meta)) {
+      const prepared = /^[A-Za-z][\w-]*$/.test(key) ? prepare(value) : undefined;
+      if (prepared !== undefined) variables[key] = prepared;
+    }
+    const authors = meta.author ?? meta.authors;
+    if (authors != null) {
+      variables.author = (Array.isArray(authors) ? authors : [authors])
+        .map((a) => (scalar(a) != null ? { name: prepare(a) } : prepare(a)))
+        .filter((a) => a && typeof a === "object" && !Array.isArray(a) && Object.keys(a).length);
+    }
+    if (scalar(meta.abstract) != null) variables.abstract = model.rendered?.abstract ?? md.render(scalar(meta.abstract), { ...env });
+    const used = shownKeys(meta);
+    variables.fields = Object.entries(meta)
+      .filter(([key, value]) => !used.has(key) && /^[A-Za-z][\w-]*$/.test(key) && (Array.isArray(value) || scalar(value) != null))
+      .map(([key, value]) => ({ key, html: inlineLines(value, env) }))
+      .filter(({ html }) => html);
+    variables.pagetitle = scalar(meta.title) != null ? escapeHtml(plainText(scalar(meta.title))) : "";
+    variables.lang = typeof meta.lang === "string" ? meta.lang : "";
+    variables.body = body_html;
+    return variables;
+  }
+
+  // The default title block as HTML: what `$header()$` inserts.
+  const headerHtml = ({ model }) =>
+    renderHeader(model.meta, { knownIds: new Map(Object.entries(model.ids ?? {})), abstractHtml: model.rendered?.abstract });
+
+  // The document: { html, meta, errors }, the two steps above in one.
   function renderDocument(source, options = {}) {
-    const { meta, body, errors } = splitFrontMatter(source);
-    const env = { sourceLines: Boolean(options.sourceLines), resolveImage: options.resolveImage };
-    const main = md.render(body, env);
-    // the header is rendered after the text, so that it can refer to it (e.g. "see @tbl-results")
-    const html = `${renderHeader(meta, { knownIds: env.ids })}<main>\n${main}</main>\n`;
-    return { html, meta, errors };
+    const parts = renderBody(source, options);
+    return { html: assemble(parts), meta: parts.model.meta, errors: parts.errors };
   }
 
   function imageDestination(source, state, start) {
@@ -583,6 +810,21 @@
     return candidates.filter(({ href }) => actual.has(href)).map(({ href }) => probes.get(href));
   }
 
+  // The text of inline Markdown without its markup, for <title> and the like: "On $\int e^{-x}$ and *more*" is
+  // "On \int e^{-x} and more" (math stays its TeX source).
+  function plainText(text) {
+    const out = [];
+    const visit = (children) => {
+      for (const token of children) {
+        if (token.type === "text" || token.type === "code_inline" || token.type === "math_inline" || token.type === "image") out.push(token.content);
+        else if (token.type === "softbreak" || token.type === "hardbreak") out.push(" ");
+        else if (token.children) visit(token.children);
+      }
+    };
+    for (const block of md.parseInline(String(text ?? ""), {})) if (block.children) visit(block.children);
+    return out.join("").replace(/\s+/g, " ").trim();
+  }
+
   // Headings (level and text), used for the outline. Code blocks are skipped.
   function headings(source) {
     const result = [];
@@ -598,5 +840,5 @@
     return result;
   }
 
-  return { render: (source) => md.render(source), renderDocument, splitFrontMatter, headings, renderMath, webImages, rewriteImages };
+  return { render: (source) => md.render(source), renderBody, assemble, DEFAULT_SHELL, parseYamlMap, templateVariables, headerHtml, renderDocument, splitFrontMatter, plainText, headings, renderMath, webImages, rewriteImages };
 });

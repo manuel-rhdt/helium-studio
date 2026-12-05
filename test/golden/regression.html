@@ -1,0 +1,69 @@
+<header>
+<h1 class="title">Regression document for <math display="inline"><mi>ℏ</mi></math> and <em>emphasis</em></h1>
+<p class="subtitle">Every construct the Markdown stage handles</p>
+<div class="authors"><span class="author"><span class="name">Test Author</span></span></div>
+<p class="date">2026-12-05</p>
+<div class="keywords">markdown, math</div>
+<div class="abstract">
+<p>The abstract is <strong>block</strong> Markdown with <math display="inline"><msup><mi>x</mi><mn class="tml-sml-pad">2</mn></msup></math> math.</p>
+</div>
+</header>
+<main>
+<h1 id="sec-text">Headings and text</h1>
+<p>A paragraph with <em>emphasis</em>, <strong>strong</strong>, <code>code</code>, a <a href="https://example.com" target="_blank">link</a>, a
+span <span class="smallcaps">styled</span>, and an amount of $5 that stays text.<span class="footnote" id="fn1" role="doc-footnote" data-footnote-number="1">A footnote with <em>emphasis</em> and <math display="inline"><mi>y</mi></math> math.</span></p>
+<blockquote>
+<p>A block quote
+over two lines.</p>
+</blockquote>
+<ol>
+<li>one</li>
+<li>two
+<ul>
+<li>nested</li>
+</ul>
+</li>
+</ol>
+<dl>
+<dt>Term</dt>
+<dd>Definition of the term.</dd>
+</dl>
+<h2 id="sec-math">Math</h2>
+<p>Inline <math display="inline"><mrow><msup><mi>e</mi><mrow class="tml-sml-pad"><mi>i</mi><mi>π</mi></mrow></msup><mo>+</mo><mn>1</mn><mo>=</mo><mn>0</mn></mrow></math> and display math:</p>
+<div class="equation" id="eq-system"><math display="block" class="tml-display"><mtable displaystyle="true" class="tml-jot"><mtr><mtd class="tml-right" style="padding-left:0em;padding-right:0em;"><mi>a</mi></mtd><mtd class="tml-left" style="padding-left:0em;padding-right:0em;"><mrow><mo>=</mo><mi>b</mi><mo>+</mo><mi>c</mi></mrow></mtd></mtr><mtr><mtd class="tml-right" style="padding-left:0em;padding-right:0em;"><mi>d</mi></mtd><mtd class="tml-left" style="padding-left:0em;padding-right:0em;"><mrow><mo>=</mo><mi>e</mi></mrow></mtd></mtr></mtable></math></div>
+<p>A TeX-style label names an equation too:</p>
+<div class="equation" id="eq:energy"><math display="block" class="tml-display"><mrow><mi>E</mi><mo>=</mo><mi>m</mi><msup><mi>c</mi><mn class="tml-sml-pad">2</mn></msup></mrow></math></div>
+<p>See <a class="xref xref-eq" href="#eq-system"><span class="xref-id">eq-system</span></a>, <a class="xref xref-eq" href="#eq:energy"><span class="xref-id">eq:energy</span></a>, <a class="xref xref-sec xref-level-1" href="#sec-text"><span class="xref-id">sec-text</span></a> and <a class="xref xref-thm" href="#thm-main"><span class="xref-id">thm-main</span></a>; <a class="xref xref-fig xref-missing" href="#fig-missing"><span class="xref-id">fig-missing</span></a> has no target. The link form
+<a class="xref xref-thm" href="#thm-main"><span class="xref-id">thm-main</span></a> is the same reference, and <a href="#thm-main">the theorem</a> is an ordinary link.</p>
+<div class="theorem" id="thm-main" title="Main result">
+<p><span class="head" title="Main result"></span>For all <math display="inline"><mi>x</mi></math>, <math display="inline"><mrow><mi>f</mi><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><mi>x</mi><mo fence="true" form="postfix" stretchy="false">)</mo></mrow><mo>≥</mo><mn>0</mn></mrow></math>.</p>
+</div>
+<h2 id="sec-figures">Figures, tables and code</h2>
+<div class="figure" id="fig-box">
+<p><span class="head"></span><img src="assets/box.svg" alt="A box"></p>
+<p>The caption of the figure.</p>
+</div>
+<div class="table" id="tbl-values">
+<p><span class="head"></span>Values of <math display="inline"><mi>f</mi></math>.</p>
+<table>
+<thead>
+<tr>
+<th><math display="inline"><mi>x</mi></math></th>
+<th><math display="inline"><mrow><mi>f</mi><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><mi>x</mi><mo fence="true" form="postfix" stretchy="false">)</mo></mrow></mrow></math></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td>1</td>
+</tr>
+<tr>
+<td>1</td>
+<td>2</td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="codeblock language-python"><div><span class="syntax-keyword">def</span> <span class="syntax-def">f</span>(<span class="syntax-variable">x</span>):</div><div>&#160;&#160;&#160;&#160;<span class="syntax-keyword">return</span> <span class="syntax-variable">x</span> <span class="syntax-operator">*</span> <span class="syntax-variable">x</span>&#160;&#160;<span class="syntax-comment"># comment</span></div></div>
+<div class="raw">Raw HTML passes <em>through</em>.</div>
+</main>

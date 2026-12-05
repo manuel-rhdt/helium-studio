@@ -88,7 +88,7 @@
       if (name === "document.html" || name === "document.css") {
         await assetReady;
         const href = stylesheetName();
-        const { html, css } = buildOutput(href);
+        const { html, css } = await buildOutput(href);
         if (name === "document.html") download(`${fileStem()}-${name}`, html, "text/html;charset=utf-8");
         else download(href, (await HeliumFonts.embedStylesheet(css)).css, "text/css;charset=utf-8");
         return;
@@ -168,28 +168,35 @@
   const htmlDoc = plainEditor ? HeliumPlainEditor.Doc("") : CodeMirror.Doc("", "htmlmixed");
   let sourceView = "markdown";
 
-  // the title of the PDF: the front matter's, else the first heading, else the project name
-  function documentTitle(meta) {
-    const title = typeof meta?.title === "string" ? meta.title.replace(/[*_`$]/g, "") : "";
-    return title || HeliumMarkdown.headings(markdownDoc.getValue())[0]?.text || state.name;
-  }
-
-  // The complete HTML document that is sent to helium.
-  // also returns the problems of the Markdown (front matter that is not valid YAML) for the log
+  // The shared HTML for export and layout, with diagnostics for the compile log (public/pipeline.js, which the
+  // command line uses too). It takes a snapshot, so that an edit during the await cannot change it.
   function buildOutput(stylesheetHref) {
-    const { html, meta, errors } = HeliumMarkdown.renderDocument(markdownDoc.getValue(), {
-      sourceLines: GPU,
-      resolveImage: (src) => HeliumAssets.imageUrl(src, workspaceAssets),
-    });
-    const lang = typeof meta.lang === "string" && /^[A-Za-z]{2,3}(-[A-Za-z0-9]+)*$/.test(meta.lang) ? meta.lang : "en";
-    const output = HeliumStyles.documentParts(html, state.template, state.styleValues, documentTitle(meta), lang, stylesheetHref);
-    return { ...output, errors };
+    return HeliumPipeline.build(
+      { source: markdownDoc.getValue(), name: state.name, template: state.template, styleValues: state.styleValues, files: new Map(workspaceAssets) },
+      { stylesheetHref, sourceLines: GPU },
+    );
   }
 
-  function refreshHtmlView() {
+  // the files the document refers to that the workspace does not have (an image, the bibliography, a style, a template)
+  function showMissingFiles(references) {
+    const missing = references.filter(({ found }) => !found);
+    const list = $("workspace-missing");
+    list.replaceChildren(...missing.map(({ path, kind }) => {
+      const item = document.createElement("li");
+      item.textContent = `${path} (${kind})`;
+      return item;
+    }));
+    $("workspace-missing-box").hidden = missing.length === 0;
+  }
+
+  let htmlRevision = 0;
+  async function refreshHtmlView() {
     if (sourceView !== "html") return;
+    const revision = ++htmlRevision;
+    const { html } = await buildOutput(stylesheetName());
+    if (sourceView !== "html" || revision !== htmlRevision) return;
     const scroll = editor.getScrollInfo();
-    htmlDoc.setValue(buildOutput(stylesheetName()).html);
+    htmlDoc.setValue(html);
     editor.scrollTo(scroll.left, scroll.top);
   }
 
@@ -703,7 +710,8 @@
 
     await assetReady;
     // Google Fonts that the style names are fetched (once, then cached) and embedded for the renderer
-    const { html, errors: markdownErrors } = buildOutput();
+    const { html, errors: markdownErrors, references } = await buildOutput();
+    showMissingFiles(references);
     const fonts = await HeliumFonts.embed(html);
     const result = GPU ? await renderOnGpu(fonts.html) : await renderInWorker(fonts.html);
     if (markdownErrors.length || fonts.warnings.length) {

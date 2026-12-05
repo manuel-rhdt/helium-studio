@@ -1,0 +1,249 @@
+const assert = require("node:assert/strict");
+const { readFile } = require("node:fs/promises");
+const { basename, join } = require("node:path");
+const { test } = require("node:test");
+const CSL = require("citeproc");
+const { prepare } = require("../public/citations.js");
+const { renderDocument, splitFrontMatter } = require("../public/markdown.js");
+const { documentParts } = require("../public/styles.js");
+
+const doe = {
+  id: "doe",
+  type: "book",
+  author: [{ family: "Doe", given: "Jane" }],
+  issued: { "date-parts": [[2024]] },
+  title: "Über das Lesen",
+};
+const roe = {
+  id: "roe",
+  type: "book",
+  author: [{ family: "Roe", given: "Richard" }],
+  issued: { "date-parts": [[2020]] },
+  title: "Writing",
+};
+
+async function render(body, { references = [doe, roe], style, fields = "", requests = [] } = {}) {
+  const source = `---\nbibliography: assets/refs.json\n${style ? "csl: assets/style.csl\n" : ""}${fields}---\n\n${body}`;
+  const frontMatter = splitFrontMatter(source);
+  const files = { "assets/refs.json": JSON.stringify(references), "assets/style.csl": style };
+  const citations = await prepare(frontMatter.meta, (path) => files[path], {
+    loadCSL: async () => CSL,
+    load: (path) => {
+      requests.push(path);
+      if (path.startsWith("https://cdn.jsdelivr.net/")) {
+        return readFile(join(__dirname, "fixtures/csl", basename(path)), "utf8");
+      }
+      return readFile(join(__dirname, "../public", path), "utf8");
+    },
+  });
+  return renderDocument(source, { frontMatter, citations });
+}
+
+function style(type, citation, bibliography) {
+  return `<style xmlns="http://purl.org/net/xbiblio/csl" version="1.0" class="${type}">
+    <info><title>Test Style</title><id>https://example.test/test</id><updated>2026-01-01T00:00:00Z</updated></info>
+    ${citation}${bibliography}
+  </style>`;
+}
+
+test("citeproc-js formats clusters, locators, and a bibliography from workspace CSL JSON", async () => {
+  const { html, errors } = await render("Text [@roe; @doe, pp. 12–14]. Then @doe.", {
+    references: { items: [doe, roe, { ...doe, id: "uncited", title: "Uncited book" }] },
+    fields: "reference-section-title: Works cited\n",
+  });
+  assert.deepEqual(errors, []);
+  assert.match(html, /\(Roe, 2020; Doe, 2024, pp\. 12–14\)/);
+  assert.match(html, /Doe \(2024\)/);
+  assert.match(html, /<h2>Works cited<\/h2>/);
+  assert.match(html, /Über das Lesen/);
+  assert.doesNotMatch(html, /Uncited book|assets\/refs\.json/);
+  assert.ok(html.indexOf("Über das Lesen") < html.indexOf("Writing"));
+  const linked = documentParts(html, "", {}, "Test", "en", "doc.css");
+  assert.match(linked.html, /href="doc\.css"/);
+  assert.match(linked.css, /csl-hanging-indent/);
+});
+
+test("note styles share numbering with native Markdown footnotes", async () => {
+  const noteStyle = style("note",
+    '<citation><layout><text variable="title" font-style="italic"/></layout></citation>',
+    '<bibliography><layout><text variable="title"/></layout></bibliography>');
+  const { html, errors } = await render("First [@doe]. Footnote[^one]. Last [@roe]. Again[^one].\n\n[^one]: Note [@doe].",
+    { style: noteStyle });
+  assert.deepEqual(errors, []);
+  assert.match(html, /data-footnote-number="1"><i>Über das Lesen<\/i>/);
+  assert.match(html, /id="fn1" role="doc-footnote" data-footnote-number="2">Note <span class="citation">/);
+  assert.match(html, /data-footnote-number="3"><i>Writing<\/i>/);
+  assert.match(html, /href="#fn1" id="fnref1:1">2<\/a>/);
+});
+
+test("ordinary Markdown keeps its syntax and unresolved citation clusters stay visible", async () => {
+  const source = "`[@doe]` [@doe](https://example.test) \\[@doe] [@missing; @doe] @fig-image foo@doe.org";
+  const { html, errors } = await render(source);
+  assert.deepEqual(errors, ["citation: unknown key @missing"]);
+  assert.match(html, /<code>\[@doe\]<\/code>/);
+  assert.match(html, /<a href="https:\/\/example\.test">@doe<\/a>/);
+  assert.match(html, /\[@doe\] \[@missing; @doe\]/);
+  assert.match(html, /href="#fig-image"/);
+  assert.match(html, /mailto:foo@doe.org/);
+  assert.doesNotMatch(html, /doc-bibliography/);
+  assert.match(renderDocument("[@doe]").html, /\[@doe\]/);
+});
+
+test("year suffixes are updated in earlier citations and bibliography", async () => {
+  const { html } = await render("First [@doe]. Second [@more].", {
+    references: [doe, { ...doe, id: "more", title: "Zug" }],
+  });
+  assert.match(html, /First .*\(Doe, 2024a\)/);
+  assert.match(html, /Second .*\(Doe, 2024b\)/);
+});
+
+test("a workspace CSL style controls numeric citations and bibliography ordering", async () => {
+  const numericStyle = style("in-text",
+    '<citation><layout prefix="[" suffix="]"><text variable="citation-number"/></layout></citation>',
+    '<bibliography second-field-align="flush"><layout><text variable="citation-number" suffix="."/><text variable="title"/></layout></bibliography>');
+  const { html, errors } = await render("First [@roe], then [@doe], again [@roe].", { style: numericStyle });
+  assert.deepEqual(errors, []);
+  assert.match(html, /First .*\[1\].* then .*\[2\].* again .*\[1\]/);
+  assert.match(html, /csl-align-flush/);
+  assert.ok(html.indexOf("Writing") < html.indexOf("Über das Lesen"));
+});
+
+test("Welsh uses the official catalog even though citeproc-js has no built-in Welsh dialect", async () => {
+  const requests = [];
+  const { html, errors } = await render("Text [@doe, pp. 12–14].", { fields: "lang: cy\n", requests });
+  assert.deepEqual(errors, []);
+  assert.match(html, /Doe, 2024, tt\. 12–14/);
+  assert.match(html, /<h2>Cyfeirnodau<\/h2>/);
+  assert.deepEqual(requests.filter((request) => request.startsWith("https:")).map((path) => basename(path)), ["locales-cy-GB.xml"]);
+});
+
+test("a style's language overrides the document and an unlisted dialect uses the primary locale", async () => {
+  const frenchStyle = style("in-text",
+    '<citation><layout><text term="and"/><text variable="title" prefix=" "/></layout></citation>',
+    '<bibliography><layout><text variable="title"/></layout></bibliography>')
+    .replace('class="in-text"', 'class="in-text" default-locale="fr-BE"');
+  const { html, errors } = await render("Text [@doe].", { style: frenchStyle, fields: "lang: cy\n" });
+  assert.deepEqual(errors, []);
+  assert.match(html, />et Über das Lesen<\/span>/);
+  assert.match(html, /<h2>Références<\/h2>/);
+});
+
+test("a language outside the catalog uses English and still accepts a custom heading", async () => {
+  const requests = [];
+  const { html, errors } = await render("Text [@doe, p. 12].", {
+    fields: "lang: qaa\nreference-section-title: Sources\n", requests,
+  });
+  assert.deepEqual(errors, []);
+  assert.match(html, /Doe, 2024, p\. 12/);
+  assert.match(html, /<h2>Sources<\/h2>/);
+  assert.ok(requests.every((path) => path.startsWith("csl/")));
+});
+
+test("reports invalid data and missing workspace files before loading citeproc-js", async () => {
+  const meta = { bibliography: "assets/refs.json" };
+  await assert.rejects(prepare(meta, () => undefined), /Workspace file assets\/refs.json is missing/);
+  await assert.rejects(prepare(meta, () => "{}"), /CSL JSON array/);
+  await assert.rejects(prepare(meta, () => JSON.stringify([doe, doe])), /Duplicate citation key doe/);
+  await assert.rejects(prepare({ ...meta, csl: "assets/style.csl" }, (path) =>
+    path.endsWith(".json") ? "[]" : "<style><info/></style>"), /independent CSL style/);
+});
+
+test("a key of the bibliography is a citation even if it looks like a cross-reference", async () => {
+  const thm = { ...doe, id: "thm:doe" };
+  const { html } = await render("As @thm:doe shows, see [@thm:doe] and @thm:other and @eq-x.", { references: [thm, roe] });
+  assert.match(html, /<span class="citation">Doe \(2024\)<\/span> shows/);
+  assert.match(html, /\(Doe, 2024\)/);
+  assert.match(html, /class="xref xref-thm xref-missing" href="#thm:other"/); // no such key: a cross-reference
+  assert.match(html, /class="xref xref-eq xref-missing" href="#eq-x"/);
+});
+
+test("with citations the boundary still carries everything: the bibliography is in body_html", async () => {
+  const { renderBody, assemble } = require("../public/markdown.js");
+  const source = "---\nbibliography: assets/refs.json\ntitle: T\n---\n\nSee [@doe].\n";
+  const frontMatter = splitFrontMatter(source);
+  const citations = await prepare(frontMatter.meta, () => JSON.stringify([doe]), {
+    loadCSL: async () => CSL,
+    load: (path) => readFile(join(__dirname, "../public", path), "utf8"),
+  });
+  const parts = renderBody(source, { frontMatter, citations });
+  assert.match(parts.body_html, /\(Doe, 2024\)/);
+  assert.match(parts.body_html, /<section class="bibliography" role="doc-bibliography">/);
+  assert.equal(parts.model.meta.bibliography, "assets/refs.json");
+  const sent = JSON.parse(JSON.stringify({ body_html: parts.body_html, model: parts.model }));
+  assert.equal(assemble(sent), renderDocument(source, { frontMatter, citations }).html);
+  assert.doesNotMatch(assemble(sent), /class="bibliography">|assets\/refs/); // the field names are not shown in the header
+});
+
+test("bibliography markup from the style cannot bring in other elements or attributes", async () => {
+  const hostile = { ...doe, id: "h", title: '<script>alert(1)</script><img src=x onerror=alert(1)><a href="javascript:alert(1)">x</a>' };
+  const { html } = await render("See [@h].", { references: [hostile] });
+  assert.doesNotMatch(html, /<(?:script|img)\b|<a href="javascript/i); // no such elements, only their text
+  assert.match(html, /&#60;script&#62;/);
+});
+
+const bibtex = `% comment
+@article{muller2024,
+  author = {M{\\"u}ller, Hans and Doe, Jane},
+  title = {{\\"U}ber {Lesen} and $\\alpha$ decay},
+  journal = {Journal of Reading}, year = {2024}, volume = {3}, pages = {10--20},
+}
+@book{roe2020, author = "Roe, Richard", title = "Writing", publisher = {Press}, year = 2020}
+`;
+
+async function renderBib(body, files, meta = "bibliography: assets/refs.bib\n") {
+  const { Cite } = require("@citation-js/core");
+  require("@citation-js/plugin-bibtex");
+  const source = `---\n${meta}---\n\n${body}`;
+  const frontMatter = splitFrontMatter(source);
+  const citations = await prepare(frontMatter.meta, (path) => files[path], {
+    loadCSL: async () => CSL,
+    loadBibtex: async () => (text) => new Cite(text).data,
+    load: (path) => readFile(join(__dirname, "../public", path), "utf8"),
+  });
+  return renderDocument(source, { frontMatter, citations });
+}
+
+test("a .bib file is the bibliography: accents, math and page ranges are converted", async () => {
+  const { html, errors } = await renderBib("See [@muller2024, p. 12] and @roe2020.", { "assets/refs.bib": bibtex });
+  assert.deepEqual(errors, []);
+  assert.match(html, /\(Müller and Doe, 2024, p\. 12\)/);
+  assert.match(html, /Roe \(2020\)/);
+  assert.match(html, /Über Lesen and α decay/);
+  assert.match(html, /Journal of Reading/);
+  assert.ok(html.indexOf("Müller") < html.indexOf("Roe, R."));
+});
+
+test("an invalid .bib file and a wrong extension are reported", async () => {
+  await assert.rejects(renderBib("x", { "assets/refs.bib": "not bibtex at all" }), /refs\.bib is not valid BibTeX/);
+  await assert.rejects(renderBib("x", { "assets/refs.json": "{ nope" }, "bibliography: assets/refs.json\n"), /refs\.json is not valid JSON/);
+  await assert.rejects(renderBib("x", { "assets/refs.bib": bibtex }, "bibliography: refs.bib\n"), /must name a workspace file under assets/);
+});
+
+test("BibTeX is not loaded for a CSL JSON bibliography", async () => {
+  let loaded = false;
+  const files = { "assets/refs.json": JSON.stringify([doe]) };
+  await prepare({ bibliography: "assets/refs.json" }, (path) => files[path], {
+    loadCSL: async () => CSL,
+    loadBibtex: async () => { loaded = true; },
+    load: (path) => readFile(join(__dirname, "../public", path), "utf8"),
+  });
+  assert.equal(loaded, false);
+});
+
+test("citations in the abstract come first in the order and are formatted", async () => {
+  const pipeline = require("../public/pipeline.js");
+  const bibJson = JSON.stringify([
+    { id: "b", type: "book", author: [{ family: "Beta", given: "B" }], issued: { "date-parts": [[2001]] }, title: "B" },
+    { id: "a", type: "book", author: [{ family: "Alpha", given: "A" }], issued: { "date-parts": [[2000]] }, title: "A" },
+  ]);
+  const files = new Map([["assets/r.json", { contents: Buffer.from(bibJson).toString("base64") }]]);
+  const r = await pipeline.build({
+    source: "---\ntitle: T\nbibliography: assets/r.json\nabstract: We follow @a and cite [@b].\n---\n\n# H {#sec-h}\n\nBody cites @b.\n",
+    name: "n", template: "", styleValues: {}, files,
+  }, { citationLoaders: require("../scripts/helium.js").citationLoaders });
+  assert.deepEqual(r.errors, []);
+  assert.match(r.html, /<div class="abstract">\n<p>We follow <span class="citation">Alpha \(2000\)<\/span> and cite <span class="citation">\(Beta, 2001\)<\/span>\.<\/p>/);
+  assert.match(r.html, /Body cites <span class="citation">Beta \(2001\)<\/span>\./);
+  const bib = r.html.slice(r.html.indexOf('role="doc-bibliography"'));
+  assert.ok(bib.indexOf("Alpha") < bib.indexOf("Beta"));
+});

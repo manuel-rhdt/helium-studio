@@ -305,11 +305,23 @@
 :where(.syntax-property, .syntax-attribute, .syntax-meta) { color: #755022; }
 `;
 
-  function documentParts(bodyHtml, template, values, title, lang, stylesheetHref) {
+  // the bibliography that citeproc-js writes (see citations.js); the heading is not a numbered section
+  const cslCss = `
+:where(.csl-bib-body) { margin: 0.5em 0 0; }
+:where(.csl-entry) { margin: 0 0 var(--csl-entry-spacing, 0); }
+:where(.csl-hanging-indent) > .csl-entry { padding-left: 2em; text-indent: -2em; }
+:where(.csl-align-flush, .csl-align-margin) .csl-left-margin { display: inline-block; width: var(--csl-label-width, 2ch); }
+:where(.csl-align-flush, .csl-align-margin) .csl-right-inline { display: inline; }
+body main .bibliography > h2 { counter-increment: none; }
+body main .bibliography > h2::before { content: none; }
+`;
+
+  function documentParts(bodyHtml, template, values, title, lang, stylesheetHref, extraCss = "") {
     const { css, classes } = build(template, values);
     const defaults = (bodyHtml.includes('class="footnote"') ? footnoteCss : "") +
-      (bodyHtml.includes('class="syntax-') ? syntaxCss : "");
-    const stylesheet = defaults + css;
+      (bodyHtml.includes('class="syntax-') ? syntaxCss : "") +
+      (bodyHtml.includes('class="csl-bib-body') ? cslCss : "");
+    const stylesheet = defaults + css + extraCss;
     // Keep an inline option for the WASM renderer, which has no local stylesheet files.
     const styleTag = stylesheetHref ? `<link rel="stylesheet" href="${escapeHtml(stylesheetHref)}">`
       : `<style>\n${stylesheet.replace(/<\/(style)/gi, "<\\/$1")}</style>`;

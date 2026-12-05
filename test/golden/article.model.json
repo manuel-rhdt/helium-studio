@@ -1,0 +1,27 @@
+{
+  "meta": {
+    "title": "On the Gaussian Integral and Its Generalisations",
+    "author": [
+      {
+        "name": "Ada Example",
+        "affiliation": "University of Examples"
+      },
+      {
+        "name": "Bert Sample",
+        "affiliation": "Institute of Samples"
+      }
+    ],
+    "abstract": "We revisit the Gaussian integral and its multivariate form. The front matter (title, authors,\nabstract) spans the page; the rest of the article is set in columns. Change the number of\ncolumns, the fonts and the numbering of the sections in the **Style** panel.\n"
+  },
+  "ids": {
+    "sec-intro": "h2",
+    "eq-gauss": "div",
+    "sec-results": "h2",
+    "lem-scaling": "div",
+    "eq-scaled": "div",
+    "sec-many": "h3",
+    "thm-multi": "div",
+    "tbl-spheres": "div"
+  },
+  "errors": []
+}

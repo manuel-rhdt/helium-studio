@@ -1,0 +1,18 @@
+{
+  "meta": {
+    "title": "Citations and bibliography",
+    "subtitle": "Inline, narrative, suppressed and unknown keys",
+    "bibliography": "assets/refs.bib",
+    "abstract": "Symmetries and conservation laws [@noether1918] with the least-squares\nmethod of @gauss1809.\n"
+  },
+  "ids": {
+    "sec-prior": "h1",
+    "eq:energy": "div"
+  },
+  "rendered": {
+    "abstract": "<p>Symmetries and conservation laws <span class=\"citation\">(Noether, 1918)</span> with the least-squares\nmethod of <span class=\"citation\">Gauß (1809)</span>.</p>\n"
+  },
+  "errors": [
+    "citation: unknown key @nobody"
+  ]
+}
