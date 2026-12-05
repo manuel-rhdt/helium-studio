@@ -144,11 +144,9 @@
     return { rules, warnings };
   }
 
-  // Adds the fonts that the document's style sheet names. Returns { html, warnings }.
-  async function embed(html, { fetch: fetchFn = globalThis.fetch } = {}) {
-    const styles = [...html.matchAll(/<style>([\s\S]*?)<\/style>/g)].map((m) => m[1]).join("\n");
-    const wanted = familiesIn(styles);
-    if (!wanted.length) return { html, warnings: [] };
+  async function stylesheetFonts(css, { fetch: fetchFn = globalThis.fetch } = {}) {
+    const wanted = familiesIn(css);
+    if (!wanted.length) return { rules: [], warnings: [] };
     const cache = await openCache();
     const warnings = [];
     const rules = [];
@@ -163,10 +161,22 @@
         }
       }),
     );
-    // only the first <style> of the generated head, in which the @font-face rules are valid
-    const withFonts = rules.length ? html.replace("<style>", () => `<style>\n${rules.join("\n")}\n`) : html;
-    return { html: withFonts, warnings: warnings.map((w) => `[WARN google-fonts] ${w}`) };
+    return { rules, warnings: warnings.map((w) => `[WARN google-fonts] ${w}`) };
   }
 
-  return { FAMILIES, options, stack, url, familiesIn, embed };
+  async function embedStylesheet(css, options) {
+    const { rules, warnings } = await stylesheetFonts(css, options);
+    return { css: rules.length ? `${rules.join("\n")}\n${css}` : css, warnings };
+  }
+
+  // Adds the fonts that the document's style sheets name. Returns { html, warnings }.
+  async function embed(html, options) {
+    const css = [...html.matchAll(/<style>([\s\S]*?)<\/style>/g)].map((m) => m[1]).join("\n");
+    const { rules, warnings } = await stylesheetFonts(css, options);
+    // Put the faces in the generated head.
+    const withFonts = rules.length ? html.replace("<style>", () => `<style>\n${rules.join("\n")}\n`) : html;
+    return { html: withFonts, warnings };
+  }
+
+  return { FAMILIES, options, stack, url, familiesIn, embed, embedStylesheet };
 });

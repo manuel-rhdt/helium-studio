@@ -119,6 +119,34 @@ test("document wraps the body, sets the classes and escapes the title", () => {
   assert.match(html, /<body class="page-numbers-center link-underline">\n<p>x<\/p>\n<\/body>/);
 });
 
+test("linked HTML uses the same resolved stylesheet and body classes as the PDF input", () => {
+  const body = '<p>Text<span class="footnote">A note</span></p>\n';
+  const values = { "page-numbers": "page-numbers-none", "page-margin-top": 30 };
+  const file = 'Chapter & notes-document.css';
+  const linked = styles.documentParts(body, TEMPLATE, values, "Chapter", "en", file);
+  const inline = styles.buildDocument(body, TEMPLATE, values, "Chapter", "en");
+  assert.match(linked.html, /<link rel="stylesheet" href="Chapter &amp; notes-document\.css">/);
+  assert.doesNotMatch(linked.html, /<style>/);
+  assert.match(linked.html, /<body class="page-numbers-none link-underline">/);
+  assert.match(linked.css, /float: footnote/);
+  assert.match(linked.css, /margin: 30mm 25mm 25mm 25mm/);
+  assert.equal(inline.match(/<style>\n([\s\S]*?)<\/style>/)[1], linked.css);
+});
+
+test("exported HTML code blocks carry token markup and the linked stylesheet supplies their colors", () => {
+  const markdown = require("../public/markdown.js");
+  const source = '```js\nconst title = "Example"; // comment\n```';
+  const { html, css } = styles.documentParts(markdown.render(source), TEMPLATE, {}, "Example", "en", "document.css");
+  assert.match(html, /<link rel="stylesheet" href="document\.css">/);
+  assert.match(html, /<div class="codeblock language-js">/);
+  assert.match(html, /<span class="syntax-keyword">const<\/span>/);
+  assert.match(html, /<span class="syntax-string">&quot;Example&quot;<\/span>/);
+  assert.match(html, /<span class="syntax-comment">\/\/ comment<\/span>/);
+  assert.match(css, /\.syntax-keyword[^\n]*color: #[0-9a-f]{6}/);
+  assert.match(css, /\.syntax-string[^\n]*color: #[0-9a-f]{6}/);
+  assert.match(css, /\.syntax-comment[^\n]*color: #[0-9a-f]{6}/);
+});
+
 test("every font option of the default template ends with a generic family", () => {
   const { sections } = styles.parseTemplate(TEMPLATE);
   const fonts = sections.flatMap((s) => s.settings).filter((x) => /font/.test(x.id));
