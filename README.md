@@ -15,8 +15,12 @@ By default, no document leaves the machine.
     report), each with an example document
   - `app.js`, `index.html`, `style.css` – CodeMirror editor, **Style**/**Outline** sidebar, pdf.js viewer
   - `render-worker.js` – a module worker that loads umbruch and turns `{ html }` into `{ pdf, log, ms }`
+  - `pipeline.js` – `build(workspace)`, the whole way from `main.md`, the style sheet and the files to the HTML
+    document, the same in the page and in the command line
+  - `citations.js`, `csl/` – citations and the bibliography with citeproc-js, the default style and locales
   - `umbruch/` – the WebAssembly package (`umbruch_wasm.js`, `umbruch_wasm_bg.wasm`); not in git,
     `scripts/fetch-umbruch.sh` puts it there
+- `scripts/helium.js` – the command line, see below
 - `umbruch.ref` – the branch, tag or commit of umbruch that the deployed site is built from
 - `scripts/fetch-umbruch.sh` – puts the WebAssembly package into `public/umbruch/`: the newest umbruch release,
   or a build of your own (`UMBRUCH_PKG`). The deploy workflow builds umbruch itself, see below
@@ -223,10 +227,10 @@ The goal for now is a complete prototype; performance work comes last.
    - [ ] citations in the abstract and other front matter fields (they are not formatted yet)
    - [ ] a golden document with citations (the golden helper must prepare the citations first, which is async)
 3. **One pipeline for the page and the command line**
-   - [ ] `public/pipeline.js`: `build(workspace) → { html, css, errors }`, the page's `buildOutput` moved out of `app.js`
-   - [ ] the page uses it
-   - [ ] the Node CLI `scripts/helium.js` builds a workspace folder to HTML or PDF with the same function
-   - [ ] a test that the CLI and the page's path give the same HTML for the corpus
+   - [x] `public/pipeline.js`: `build(workspace) → { html, css, errors }`, the page's `buildOutput` moved out of `app.js`
+   - [x] the page uses it
+   - [x] the Node CLI `scripts/helium.js` builds a workspace folder to HTML or PDF with the same function
+   - [x] a test that the CLI and the pipeline give the same HTML for the corpus (`test/cli.test.js`)
 4. **Front matter and the shell**
    - [ ] YAML 1.2 core schema, every field reaches the template, inline Markdown in strings (math in titles)
    - [ ] `pagetitle`, the plain-text title for `<title>`
@@ -537,6 +541,21 @@ scripts/dev.py                     # http://localhost:8888
 `dev.py` only serves `public/` with the right types for `.wasm` and JavaScript modules. Any static server that
 does the same works; opening `index.html` from `file://` does not, because module workers need http(s).
 
+## Command line
+
+```bash
+npm ci && scripts/fetch-umbruch.sh   # once
+node scripts/helium.js my-paper -o my-paper.pdf
+node scripts/helium.js my-paper -o my-paper.html
+```
+
+The folder is what **Export → Everything** unpacks to, or any folder laid out the same way: `main.md`
+(required), `style.css` and `settings.json` (without them the built-in default style, or the template that
+`settings.json` names), and the files under `assets/` (images, the bibliography, a `.csl` style). It runs the same
+`build` as the page (`public/pipeline.js`), so the HTML is the same; the PDF is made from it by the umbruch
+package in `public/umbruch`. Problems of the document and the umbruch log go to standard error. citeproc-js and
+citation-js come from `node_modules`; the CSL locales of a language other than English are fetched from jsDelivr.
+
 ## Tests
 
 ```bash
@@ -544,7 +563,7 @@ npm ci && npm test                 # Node 22; needs public/umbruch for the rende
 node scripts/update-golden.js      # after a change that is meant to alter the golden corpus; review the diff
 ```
 
-`test/citations.test.js` covers the citations with `citeproc` from `node_modules` and the locale files of
+`test/cli.test.js` builds folders with the command line and compares the HTML with the pipeline's. `test/citations.test.js` covers the citations with `citeproc` from `node_modules` and the locale files of
 `test/fixtures/csl/` (the real ones, at the pinned commit), so it needs no network.
 
 `test/golden/*.md` are the corpus: the four template examples and `regression.md`, which has a labelled

@@ -168,39 +168,13 @@
   const htmlDoc = plainEditor ? HeliumPlainEditor.Doc("") : CodeMirror.Doc("", "htmlmixed");
   let sourceView = "markdown";
 
-  // the title of the PDF: the front matter's, else the first heading, else the project name
-  function documentTitle(meta, source, name) {
-    const title = typeof meta?.title === "string" ? meta.title.replace(/[*_`$]/g, "") : "";
-    return title || HeliumMarkdown.headings(source)[0]?.text || name;
-  }
-
-  // The shared HTML for export and layout, with diagnostics for the compile log.
-  async function buildOutput(stylesheetHref) {
-    const source = markdownDoc.getValue();
-    const { template, name, styleValues } = state;
-    const values = { ...styleValues };
-    const assets = new Map(workspaceAssets);
-    const frontMatter = HeliumMarkdown.splitFrontMatter(source);
-    let citations;
-    if (Object.hasOwn(frontMatter.meta, "bibliography")) {
-      try {
-        citations = await HeliumCitations.prepare(frontMatter.meta, (path) => {
-          const file = assets.get(path);
-          if (file) return new TextDecoder("utf-8", { fatal: true }).decode(HeliumAssets.decode(file.contents));
-        });
-      } catch (error) {
-        frontMatter.errors.push(`citations: ${error.message}`);
-      }
-    }
-    const { html, meta, errors } = HeliumMarkdown.renderDocument(source, {
-      frontMatter,
-      citations,
-      sourceLines: GPU,
-      resolveImage: (src) => HeliumAssets.imageUrl(src, assets),
-    });
-    const lang = typeof meta.lang === "string" && /^[A-Za-z]{2,3}(-[A-Za-z0-9]+)*$/.test(meta.lang) ? meta.lang : "en";
-    const output = HeliumStyles.documentParts(html, template, values, documentTitle(meta, source, name), lang, stylesheetHref);
-    return { ...output, errors };
+  // The shared HTML for export and layout, with diagnostics for the compile log (public/pipeline.js, which the
+  // command line uses too). It takes a snapshot, so that an edit during the await cannot change it.
+  function buildOutput(stylesheetHref) {
+    return HeliumPipeline.build(
+      { source: markdownDoc.getValue(), name: state.name, template: state.template, styleValues: state.styleValues, files: new Map(workspaceAssets) },
+      { stylesheetHref, sourceLines: GPU },
+    );
   }
 
   let htmlRevision = 0;
