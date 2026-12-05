@@ -62,9 +62,8 @@ JavaScript tooling already supports well, and does not have to match Pandoc exac
   `macros` field in the front matter or a workspace file and are passed to Temml's macro option. To verify:
   that Temml's macro support covers the commands authors use.
 - **Citations:** `[@doe2024, pp. 12–14; @roe2021]`, `@doe2024` and `[-@doe2024]` (implemented, see
-  "Citations and bibliographies"). The bibliography is a CSL JSON file in the workspace today. A `.bib`
-  (BibTeX) file is planned, since LaTeX authors already have those. To verify: the bundle cost of a BibTeX
-  parser (for example citation-js). The style is a CSL file.
+  "Citations and bibliographies"). The bibliography is a `.bib` (BibTeX) or CSL JSON file in the workspace,
+  since LaTeX authors already have `.bib` files. The style is a CSL file.
 - **Cross-references:** ordinary links, `[](#eq-gauss)` or `[Theorem](#thm-main)`. If the link text is empty
   it is filled with the generated label ("Equation 3", "Section 2.1"). The id's prefix (`eq-`, `sec-`,
   `thm-`, `fig-`, `tbl-`, ...) selects the kind. Because citations and cross-references use different
@@ -220,7 +219,7 @@ The goal for now is a complete prototype; performance work comes last.
      stays a link
    - [x] citations `[@key, p. 3]`, `@key`, `[-@key]` and a bibliography from a CSL JSON file with citeproc-js,
      in document order, with CSL styles and locales (`public/citations.js`, glue in `markdown.js`)
-   - [ ] a `.bib` (BibTeX) file as the bibliography
+   - [x] a `.bib` (BibTeX) file as the bibliography, converted to CSL JSON by citation-js
    - [ ] citations in the abstract and other front matter fields (they are not formatted yet)
    - [ ] a golden document with citations (the golden helper must prepare the citations first, which is async)
 3. **One pipeline for the page and the command line**
@@ -334,18 +333,20 @@ A file you remove from the workspace is removed from the GitHub project on the n
 
 ### Citations and bibliographies
 
-Export your references as **CSL JSON** from your reference manager and add the file using the **Files**
-sidebar. Put its workspace path in the front matter of `main.md`.
+Add your references as a **BibTeX** (`.bib`) file, or export **CSL JSON** from your reference manager, using
+the **Files** sidebar. Put its workspace path in the front matter of `main.md`.
 
 ```markdown
 ---
-bibliography: assets/references.json
+bibliography: assets/references.bib   # or assets/references.json
 ---
 
 See [@doe2024, pp. 12–14; @roe2021]. As @doe2024 shows, [-@roe2021] ...
 ```
 
-The `id` of each CSL JSON entry is the citation key. `[@a; @b, pp. 3–4]` is a parenthetical citation (a
+The citation key is the key of the BibTeX entry or the `id` of the CSL JSON entry. BibTeX is converted to CSL
+JSON by [citation-js](https://citation.js.org/), which turns LaTeX accents and simple math into Unicode
+(`M{\"u}ller` is Müller, `$\alpha$` is α) and `10--20` into a page range. `[@a; @b, pp. 3–4]` is a parenthetical citation (a
 locator is `p.` or `pp.` and digits, or just digits), `@a` a narrative one in an in-text style ("Doe (2024)"), and
 `[-@a]` leaves out the author. In a note style, citations become notes that are numbered together with the
 Markdown footnotes. A bracketed citation with a key that is not in the bibliography stays as written and is
@@ -361,7 +362,7 @@ takes precedence, an unlisted dialect falls back to the language's primary one, 
 locale uses US English. Missing files and unknown keys appear in the compile log.
 
 [citeproc-js](https://citeproc-js.readthedocs.io/) is loaded when a document first has a `bibliography`, as an
-ES module from jsDelivr at the pinned version 2.4.63. A module import cannot carry an integrity hash, so this
+ES module from jsDelivr at the pinned version 2.4.63, and so is citation-js (0.9.0) for a `.bib` file. A module import cannot carry an integrity hash, so this
 runs code from that CDN; vendoring it into `public/` is on the to-do list. The locale files are fetched from
 jsDelivr as well, at a pinned commit of the CSL locales repository, only for the languages the document and the
 style need, so those requests tell jsDelivr which languages are used. `public/csl/locales-en-US.xml` and
