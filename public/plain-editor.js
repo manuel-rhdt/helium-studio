@@ -79,6 +79,12 @@
       refresh() {
         tops = null;
       },
+      replaceSelection(text) {
+        area.setRangeText(text, area.selectionStart, area.selectionEnd, "end");
+        doc.value = area.value;
+        tops = null;
+        doc.emit();
+      },
       focus: () => area.focus(),
       on(event, listener) {
         if (event === "scroll") area.addEventListener("scroll", listener, { passive: true });

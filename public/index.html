@@ -44,6 +44,7 @@
       <div class="side-tabs" role="tablist">
         <button data-side-tab="style" class="active" role="tab">Style</button>
         <button data-side-tab="outline" role="tab">Outline</button>
+        <button data-side-tab="files" role="tab">Files</button>
       </div>
       <div class="side-body" id="style-panel">
         <label class="control template-picker">
@@ -58,6 +59,14 @@
       </div>
       <div class="side-body" id="outline-panel" hidden>
         <ul class="outline" id="outline"></ul>
+      </div>
+      <div class="side-body" id="files-panel" hidden>
+        <div class="reset-row">
+          <button class="reset-btn" id="add-workspace-files" type="button">Add files…</button>
+          <input type="file" id="workspace-file-input" multiple hidden>
+        </div>
+        <p class="side-note" id="workspace-file-status" role="status"></p>
+        <ul class="workspace-file-list" id="workspace-file-list" aria-label="Workspace files"></ul>
       </div>
       <div class="side-files">
         <select id="export-select" aria-label="Export">
@@ -195,6 +204,7 @@
   <script src="plain-editor.js"></script>
   <script src="storage.js"></script>
   <script src="workspace.js"></script>
+  <script src="workspace-assets.js"></script>
   <script src="scroll-map.js"></script>
   <script src="log-parse.js"></script>
   <script src="latency.js"></script>
