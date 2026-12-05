@@ -4,3 +4,9 @@
   # is deployed with the Netlify CLI (see .github/workflows/deploy.yml), so Netlify's own build has
   # nothing to do. The site is static: there are no functions.
   command = ""
+
+# the renderer's directory is named after its content (scripts/version-umbruch.js)
+[[headers]]
+  for = "/v/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"

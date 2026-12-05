@@ -3,15 +3,16 @@ name: Test and deploy
 on:
   push:
     branches: [main]
+  pull_request:
   # pick up new umbruch releases without a commit here: the daily run fetches the newest release and
   # deploys only when the live site still runs an older one
   schedule:
     - cron: "23 4 * * *"
   workflow_dispatch:
 
-# never run two deploys at once; a newer push supersedes a queued one
+# never run two deploys at once; a newer push supersedes a queued one. Pull requests do not wait for them
 concurrency:
-  group: deploy
+  group: ${{ github.event_name == 'pull_request' && github.ref || 'deploy' }}
   cancel-in-progress: false
 
 permissions:
@@ -64,12 +65,14 @@ jobs:
           case "$EVENT" in
             push|workflow_dispatch)
               echo "run=true" >> "$GITHUB_OUTPUT"
+              echo "deploy=true" >> "$GITHUB_OUTPUT"
               exit 0
               ;;
             schedule) ;;
             *)
               # a pull request or any other event checks the build but never deploys it
-              echo "run=false" >> "$GITHUB_OUTPUT"
+              echo "run=true" >> "$GITHUB_OUTPUT"
+              echo "deploy=false" >> "$GITHUB_OUTPUT"
               exit 0
               ;;
           esac
@@ -87,6 +90,7 @@ jobs:
           else
             echo "the live site runs an older umbruch, deploying $version"
             echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Check out umbruch
@@ -137,8 +141,12 @@ jobs:
           npm ci
           npm test
 
+      - name: Version the renderer
+        if: steps.deploy.outputs.deploy == 'true'
+        run: node scripts/version-umbruch.js
+
       - name: Deploy to Netlify
-        if: steps.deploy.outputs.run == 'true'
+        if: steps.deploy.outputs.deploy == 'true'
         env:
           NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
           NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}

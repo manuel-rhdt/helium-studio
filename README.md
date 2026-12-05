@@ -70,7 +70,9 @@ from a page in the background; the viewer then makes a new one and loads the doc
 On touch screens the buttons are larger and inputs use 16 px text, which keeps iOS from zooming into them.
 Touch screens also get a plain `<textarea>` as the editor (`plain-editor.js`, without highlighting) instead of
 CodeMirror, whose own selection and rendering do not work with the touch handles, "Select all" and the keyboard.
-The page itself is never pinch-zoomed. `?fps` shows the frame rate and the touch-move rate of the device.
+The page itself is never pinch-zoomed. `?latency` shows the 95th percentile of the time from input to
+screen, apart for keystrokes that waited for a layout and those that did not. `compare.html` compares the GPU
+preview with the PDF on the template examples.
 
 ## Scripts without a built-in font
 
@@ -78,6 +80,12 @@ The module does not contain the large Noto fallback fonts, so CJK, emoji and the
 Indic, ...) are not drawn: the log lists the characters that had no font. Latin, Greek, Cyrillic and math are
 covered. A build with those fonts is 32 MB (`umbruch_wasm/build.sh --features embedded-fonts` in umbruch;
 use it with `UMBRUCH_PKG`). Loading them on demand is not implemented yet.
+
+## Saving, export and import
+
+The document is kept in the browser's `localStorage` only. A tab does not overwrite a newer version that another
+tab saved: it says so and offers to download its copy, reload or overwrite. **Export** and **Import** below the
+sidebar save and read `main.md`, `style.css`, `settings.json` or everything in one `.json` file.
 
 ## Style templates
 
