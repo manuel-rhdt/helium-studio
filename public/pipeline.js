@@ -74,6 +74,7 @@
     if (meta.defaults == null) return;
     const read = textReader(files);
     const names = Array.isArray(meta.defaults) ? meta.defaults : [meta.defaults];
+    frontMatter.defaultsUsed = names.map(cleanPath).filter(Boolean);
     const merged = {};
     for (const entry of [...names].reverse()) {
       const path = typeof entry === "string" ? entry.replace(/^\.\//, "") : "";
@@ -96,6 +97,55 @@
     frontMatter.meta = { ...merged, ...meta };
   }
 
+  const dedupe = (references) => {
+    const seen = new Set();
+    return references.filter(({ path, kind }) => !seen.has(`${kind} ${path}`) && seen.add(`${kind} ${path}`));
+  };
+  const listOf = (value) => (value == null ? [] : Array.isArray(value) ? value : [value]);
+  const cleanPath = (entry) => (typeof entry === "string" ? entry.replace(/^\.\//, "") : "");
+  const LOCAL = (src) => !/^(?:[a-z][a-z\d+.-]*:|\/\/|#)/i.test(src);
+
+  // `css: [assets/print.css]`: the style sheets of the document, appended after the base style sheet in order.
+  // A relative `url(...)` of a sheet is read from the folder of that sheet and embedded when it is an image
+  // of the workspace (the renderer takes no other files, see "Later" in the README).
+  function documentCss(meta, files, errors, references) {
+    const read = textReader(files);
+    let css = "";
+    for (const entry of listOf(meta.css)) {
+      const path = cleanPath(entry);
+      let text;
+      try {
+        text = assets.validPath(path) ? read(path) : undefined;
+      } catch {
+        errors.push(`css: ${path} is not valid UTF-8 text`);
+        continue;
+      }
+      references.push({ path: path || String(entry), kind: "css", found: text !== undefined });
+      if (text === undefined) {
+        errors.push(`css: ${path || String(entry)} not found (a file under assets/)`);
+        continue;
+      }
+      const folder = path.slice(0, path.lastIndexOf("/") + 1);
+      text = text.replace(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^)"'\s]*))\s*\)/g, (whole, a, b, c) => {
+        const src = (a ?? b ?? c ?? "").trim();
+        if (!src || !LOCAL(src)) return whole;
+        let target;
+        try {
+          target = new URL(src, `http://x/${folder}`).pathname.slice(1);
+          target = decodeURIComponent(target);
+        } catch {
+          return whole;
+        }
+        const data = assets.imageUrl(target, files);
+        references.push({ path: target, kind: "css url", found: files.has(target) });
+        if (!files.has(target)) errors.push(`${path}: ${src} not found`);
+        return data ? `url("${data}")` : whole;
+      });
+      css += `\n/* ${path} */\n${text}\n`;
+    }
+    return css;
+  }
+
   // `options.stylesheetHref` links the style sheet instead of embedding it (the HTML export),
   // `options.sourceLines` marks the blocks with their source lines (the GPU preview), and
   // `options.citationLoaders` replaces how citeproc-js, BibTeX and the CSL files are loaded (Node).
@@ -111,18 +161,42 @@
         frontMatter.errors.push(`citations: ${error.message}`);
       }
     }
+    // every workspace file the document refers to, for the Files sidebar: { path, kind, found }
+    const references = [];
     const parts = markdown.renderBody(source, {
       frontMatter,
       citations,
       sourceLines: Boolean(options.sourceLines),
-      resolveImage: (src) => assets.imageUrl(src, files),
+      resolveImage: (src) => {
+        const url = assets.imageUrl(src, files);
+        if (LOCAL(src)) {
+          let path = src;
+          try {
+            path = decodeURIComponent(src).replace(/^\.\//, "");
+          } catch {
+            // keep the text as written
+          }
+          references.push({ path, kind: "image", found: url !== undefined });
+        }
+        return url;
+      },
     });
     const { meta } = parts.model;
     const errors = [...parts.errors];
     const html = shell(parts, meta, files, errors);
+    const extraCss = documentCss(meta, files, errors, references);
+    for (const [kind, entries] of [["template", listOf(meta.template)], ["defaults", listOf(frontMatter.defaultsUsed)],
+      ["bibliography", listOf(meta.bibliography)], ["csl", listOf(meta.csl)]]) {
+      for (const entry of entries) {
+        const path = cleanPath(entry);
+        if (path) references.push({ path, kind, found: files.has(path) });
+      }
+    }
     const lang = typeof meta.lang === "string" && /^[A-Za-z]{2,3}(-[A-Za-z0-9]+)*$/.test(meta.lang) ? meta.lang : "en";
-    const output = styles.documentParts(html, template, { ...styleValues }, documentTitle(meta, source, name), lang, options.stylesheetHref);
-    return { ...output, errors };
+    const output = styles.documentParts(html, template, { ...styleValues }, documentTitle(meta, source, name), lang, options.stylesheetHref, extraCss);
+    const unique = dedupe(references);
+    for (const { path, kind, found } of unique) if (kind === "image" && !found) errors.push(`image: ${path} not found`);
+    return { ...output, errors, references: unique };
   }
 
   return { build, documentTitle };

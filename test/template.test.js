@@ -114,3 +114,30 @@ test("defaults: files stand beneath the front matter", async () => {
   assert.match(bad.errors[0], /^assets\/bad\.yaml: /);
   assert.doesNotMatch(missing.html, /class="defaults"/);
 });
+
+const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+test("css: entries come after the base style, urls are embedded, references are reported", async () => {
+  const files = new Map([
+    ["assets/print/print.css", { contents: Buffer.from("body { background: url(../bg.png); }\n.x { background: url('missing.png'); }\n.y { background: url(https://e.org/a.png); }").toString("base64") }],
+    ["assets/bg.png", { contents: PNG }],
+  ]);
+  const r = await pipeline.build({
+    source: "---\ncss: [assets/print/print.css, assets/gone.css]\nbibliography: assets/refs.bib\n---\n![a](assets/bg.png) ![b](assets/nope.png) ![c](https://e.org/x.png)\n",
+    name: "t", template: "", styleValues: {}, files,
+  });
+  assert.match(r.css, /\/\* assets\/print\/print\.css \*\/\nbody \{ background: url\("data:image\/png;base64,/);
+  assert.match(r.css, /url\('missing\.png'\)/);
+  assert.match(r.css, /https:\/\/e\.org\/a\.png/);
+  assert.ok(r.errors.some((e) => /assets\/print\/print\.css: missing\.png not found/.test(e)));
+  assert.ok(r.errors.some((e) => /css: assets\/gone\.css not found/.test(e)));
+  const got = Object.fromEntries(r.references.map((x) => [`${x.kind} ${x.path}`, x.found]));
+  assert.deepEqual(got, {
+    "image assets/bg.png": true,
+    "image assets/nope.png": false,
+    "css assets/print/print.css": true,
+    "css url assets/print/missing.png": false,
+    "css url assets/bg.png": true,
+    "css assets/gone.css": false,
+    "bibliography assets/refs.bib": false,
+  });
+});

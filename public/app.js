@@ -177,6 +177,18 @@
     );
   }
 
+  // the files the document refers to that the workspace does not have (an image, the bibliography, a style, a template)
+  function showMissingFiles(references) {
+    const missing = references.filter(({ found }) => !found);
+    const list = $("workspace-missing");
+    list.replaceChildren(...missing.map(({ path, kind }) => {
+      const item = document.createElement("li");
+      item.textContent = `${path} (${kind})`;
+      return item;
+    }));
+    $("workspace-missing-box").hidden = missing.length === 0;
+  }
+
   let htmlRevision = 0;
   async function refreshHtmlView() {
     if (sourceView !== "html") return;
@@ -698,7 +710,8 @@
 
     await assetReady;
     // Google Fonts that the style names are fetched (once, then cached) and embedded for the renderer
-    const { html, errors: markdownErrors } = await buildOutput();
+    const { html, errors: markdownErrors, references } = await buildOutput();
+    showMissingFiles(references);
     const fonts = await HeliumFonts.embed(html);
     const result = GPU ? await renderOnGpu(fonts.html) : await renderInWorker(fonts.html);
     if (markdownErrors.length || fonts.warnings.length) {

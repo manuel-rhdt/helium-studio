@@ -238,9 +238,9 @@ The goal for now is a complete prototype; performance work comes last.
    - [x] defaults beneath the front matter: `defaults: assets/defaults.yaml` (or a list; the first file wins) names YAML files whose fields a document's own front matter replaces (a workspace-wide `helium.yaml` was dropped, since the page files live under `assets/`)
    - [x] the Pandoc template subset (`public/template.js`: variables, `if`/`elseif`/`else`, `for`/`sep`, partials, comments, `$$`), the built-in `header` partial, `template: assets/shell.html` in the front matter (a template that fails falls back to the default shell and reports why)
 5. **Resources**
-   - [ ] the Files sidebar flags references that do not resolve (images, the bibliography, the style, the template)
-   - [ ] `css:` entries in the front matter, loaded after the base style sheet in order
-6. [ ] **The workspace acceptance test** described under Tests
+   - [x] the Files sidebar lists references that do not resolve (images, the bibliography, `css:`, `template:`, `defaults:`), from `build`'s `references`; a missing image is also an error in the log
+   - [x] `css:` entries in the front matter, appended after the base style sheet in order; a relative `url(...)` is read from the sheet's folder and embedded (`build` also returns `references`: every file the document names, with whether the workspace has it)
+6. [x] **The workspace acceptance test** (`test/acceptance.test.js`, both parts, HTML and PDF) described under Tests
 7. **Later**
    - [ ] citeproc-js vendored into `public/` instead of loaded from jsDelivr (see "Citations and bibliographies")
    - [ ] a virtual file map in umbruch's `render` (a change in the umbruch repository), replacing the `data:` URI adapter

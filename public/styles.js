@@ -316,12 +316,12 @@ body main .bibliography > h2 { counter-increment: none; }
 body main .bibliography > h2::before { content: none; }
 `;
 
-  function documentParts(bodyHtml, template, values, title, lang, stylesheetHref) {
+  function documentParts(bodyHtml, template, values, title, lang, stylesheetHref, extraCss = "") {
     const { css, classes } = build(template, values);
     const defaults = (bodyHtml.includes('class="footnote"') ? footnoteCss : "") +
       (bodyHtml.includes('class="syntax-') ? syntaxCss : "") +
       (bodyHtml.includes('class="csl-bib-body') ? cslCss : "");
-    const stylesheet = defaults + css;
+    const stylesheet = defaults + css + extraCss;
     // Keep an inline option for the WASM renderer, which has no local stylesheet files.
     const styleTag = stylesheetHref ? `<link rel="stylesheet" href="${escapeHtml(stylesheetHref)}">`
       : `<style>\n${stylesheet.replace(/<\/(style)/gi, "<\\/$1")}</style>`;
