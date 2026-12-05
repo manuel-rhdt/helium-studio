@@ -270,8 +270,45 @@
   const escapeHtml = (text) =>
     text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
+  // Defaults for the converter's generated markup, before the document's own stylesheet.
+  const footnoteCss = `
+:where(.footnote) { float: footnote; font-size: 0.85em; }
+:where(.footnote)::footnote-call { content: attr(data-footnote-number); }
+:where(.footnote)::footnote-marker { content: attr(data-footnote-number) ". "; }
+:where(.footnote-ref) { font-size: 0.75em; line-height: 0; }
+:where(.footnote-ref) a { color: inherit; text-decoration: none; }
+:where(.footnote-block) { display: block; }
+:where(.footnote-p) { margin: 0 0 0.3em 0; }
+:where(.footnote-p:first-child) { display: inline; }
+:where(.footnote-ul, .footnote-ol) { padding-left: 1.4em; }
+:where(.footnote-ul) { list-style-type: disc; }
+:where(.footnote-ol) { list-style-type: decimal; counter-reset: list-item; }
+:where(.footnote-li) { display: list-item; }
+:where(.footnote-blockquote, .footnote-dd) { margin-left: 1.4em; }
+:where(.footnote-hr) { border-top: 0.5pt solid #999999; }
+:where(.footnote-table) { display: table; }
+:where(.footnote-thead) { display: table-header-group; }
+:where(.footnote-tbody) { display: table-row-group; }
+:where(.footnote-tr) { display: table-row; }
+:where(.footnote-td, .footnote-th) { display: table-cell; }
+:where(.footnote-th, .footnote-dt) { font-weight: bold; }
+@page {
+  @footnote { margin-top: 0.5em; border-top: 0.5pt solid #999999; padding-top: 0.35em; }
+}
+`;
+  const syntaxCss = `
+:where(.syntax-keyword, .syntax-qualifier) { color: #692e8c; }
+:where(.syntax-string, .syntax-string-2) { color: #a31515; }
+:where(.syntax-comment) { color: #3b683e; }
+:where(.syntax-number, .syntax-atom) { color: #066a73; }
+:where(.syntax-def, .syntax-builtin, .syntax-tag, .syntax-type) { color: #144e93; }
+:where(.syntax-property, .syntax-attribute, .syntax-meta) { color: #755022; }
+`;
+
   function buildDocument(bodyHtml, template, values, title, lang) {
     const { css, classes } = build(template, values);
+    const defaults = (bodyHtml.includes('class="footnote"') ? footnoteCss : "") +
+      (bodyHtml.includes('class="syntax-') ? syntaxCss : "");
     // `</style` would end the style element early
     const safeCss = css.replace(/<\/(style)/gi, "<\\/$1");
     return `<!DOCTYPE html>
@@ -280,7 +317,7 @@
 <meta charset="utf-8">
 <title>${escapeHtml(title || "Document")}</title>
 <style>
-${safeCss}</style>
+${defaults}${safeCss}</style>
 </head>
 <body${classes.length ? ` class="${escapeHtml(classes.join(" "))}"` : ""}>
 ${bodyHtml}</body>

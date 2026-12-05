@@ -66,6 +66,25 @@ test("code blocks keep indentation without <pre>", () => {
   assert.match(html, /<div>&#160;<\/div>/);
 });
 
+test("language fences color code while preserving whitespace and escaping HTML", () => {
+  const html = render('```js\n  const tag = "<img>"; // example\n\n  run(tag);\n```\n');
+  assert.match(html, /class="codeblock language-js"/);
+  assert.match(html, /&#160;&#160;<span class="syntax-keyword">const<\/span>/);
+  assert.match(html, /<span class="syntax-string">&quot;&lt;img&gt;&quot;<\/span>/);
+  assert.match(html, /<span class="syntax-comment">\/\/ example<\/span>/);
+  assert.match(html, /<div>&#160;<\/div>/);
+  assert.doesNotMatch(html, /<img>/);
+});
+
+test("language classes in fence attributes work and unknown languages stay readable", () => {
+  const python = render("```{.python}\ndef cost():\n    return 2\n```\n");
+  assert.match(python, /class="codeblock language-python"/);
+  assert.match(python, /<span class="syntax-keyword">def<\/span>/);
+  const plain = render("```unknown\n<hello>\n```\n");
+  assert.match(plain, /class="codeblock language-unknown"><div>&lt;hello&gt;<\/div>/);
+  assert.doesNotMatch(plain, /syntax-/);
+});
+
 test("raw HTML passes through", () => {
   assert.match(render('<div class="x">hi</div>'), /<div class="x">hi<\/div>/);
 });
@@ -136,11 +155,24 @@ test("labelled equations, with braces in the math", () => {
   assert.doesNotMatch(render("$$x^{2}$$"), /equation/);
 });
 
-test("footnotes and definition lists", () => {
-  const html = render("Text.[^1]\n\n[^1]: Note.\n");
-  assert.match(html, /<sup class="footnote-ref"><a href="#fn1" id="fnref1">1<\/a><\/sup>/);
-  assert.match(html, /<section class="footnotes">\n<ol class="footnotes-list">/);
-  assert.doesNotMatch(html, /footnote-backref/);
+test("footnotes float from the first reference and repeated calls link to the same body", () => {
+  const html = render("Text[^1] continues.[^1]\n\n[^1]: A *note*.\n");
+  assert.match(html, /<p>Text<span class="footnote" id="fn1" role="doc-footnote" data-footnote-number="1">A <em>note<\/em>\.<\/span> continues\./);
+  assert.match(html, /<sup class="footnote-ref"><a href="#fn1" id="fnref1:1">1<\/a><\/sup>/);
+  assert.doesNotMatch(html, /<section|footnote-backref/);
+  assert.equal((html.match(/role="doc-footnote"/g) ?? []).length, 1);
+});
+
+test("multiblock footnotes keep their content within a valid inline wrapper", () => {
+  const html = render("Text[^note] after.\n\n[^note]: First paragraph.\n\n    Second paragraph.\n\n    - List item\n");
+  assert.match(html, /<span class="footnote-block footnote-p">First paragraph\.<\/span>/);
+  assert.match(html, /<span class="footnote-block footnote-p">Second paragraph\.<\/span>/);
+  assert.match(html, /<span class="footnote-block footnote-li">List item<\/span>/);
+  assert.match(html, /<\/span> after\.<\/p>/);
+  assert.equal((html.match(/<p>/g) ?? []).length, 1);
+});
+
+test("definition lists", () => {
   assert.equal(render("Term\n: Definition\n"), "<dl>\n<dt>Term</dt>\n<dd>Definition</dd>\n</dl>\n");
 });
 

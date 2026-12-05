@@ -6,6 +6,7 @@
     "test": "node --test \"test/*.test.js\""
   },
   "devDependencies": {
+    "codemirror": "5.65.16",
     "js-yaml": "4.1.0",
     "markdown-it": "14.1.0",
     "markdown-it-attrs": "5.0.1",

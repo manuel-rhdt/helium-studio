@@ -129,13 +129,6 @@ ${references}
 }
 :where(a.xref-missing)::after { content: "??"; font-weight: bold; }
 
-/* footnotes, collected at the end */
-:where(sup.footnote-ref) { font-size: 0.7em; line-height: 0; }
-:where(sup.footnote-ref) a { color: inherit; text-decoration: none; }
-:where(section.footnotes) { margin-top: 2em; padding-top: 0.5em; border-top: 0.5pt solid #999999; font-size: 0.85em; }
-:where(section.footnotes) ol { padding-left: 1.5em; margin: 0; }
-:where(section.footnotes) p { margin: 0 0 0.3em 0; text-align: left; }
-
 /* definition lists */
 :where(dt) { font-weight: bold; margin-top: 0.4em; }
 :where(dd) { margin: 0 0 0.4em 1.5em; }

@@ -54,6 +54,21 @@ test("renders a document to a PDF without noise in the log", needsWasm, async ()
   assert.equal(log, "", "the warnings of the built-in style sheet are not reported");
 });
 
+test("Markdown footnotes reach the native footnote area and fenced code keeps its colors in PDF", needsWasm, async () => {
+  const markdown = require("../public/markdown.js");
+  const styles = require("../public/styles.js");
+  const source = 'Text[^note] after the reference.\n\n[^note]: The page note.\n\n```js\nconst tag = "example"; // comment\n```\n';
+  const { pdf, error, log } = await render(styles.buildDocument(markdown.render(source), "", {}, "Native footnotes and code"));
+  assert.equal(error, undefined);
+  assert.equal(log, "");
+  const text = pdfText(pdf);
+  assert.match(text, /\/Contents \(Footnote 1\)/);
+  const destination = text.match(/\(fn1\) \[ \d+ \d+ R \/XYZ [\d.]+ ([\d.]+) null \]/);
+  assert.ok(destination && Number(destination[1]) < 160, "the native footnote destination is near the bottom of the page");
+  const colors = text.match(/\b0\.\d+ 0\.\d+ 0\.\d+ rg\b/g) ?? [];
+  assert.ok(new Set(colors).size >= 3, "the PDF paints multiple token colors");
+});
+
 test("renders the example document with math", needsWasm, async () => {
   global.window = {};
   require("../public/example.js");
