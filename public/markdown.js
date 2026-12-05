@@ -533,7 +533,7 @@
     if (!m) return { meta: {}, body: String(source), errors: [] };
     let meta;
     try {
-      meta = yaml.load(m[1]);
+      meta = yaml.load(m[1], { schema: yaml.CORE_SCHEMA }); // YAML 1.2 core: a date stays the text that was written
     } catch (err) {
       return { meta: {}, body: blank(source, m[0]), errors: [`front matter: ${err.reason || err.message}${err.mark ? ` (line ${err.mark.line + 2})` : ""}`] };
     }
@@ -730,6 +730,21 @@
     return candidates.filter(({ href }) => actual.has(href)).map(({ href }) => probes.get(href));
   }
 
+  // The text of inline Markdown without its markup, for <title> and the like: "On $\int e^{-x}$ and *more*" is
+  // "On \int e^{-x} and more" (math stays its TeX source).
+  function plainText(text) {
+    const out = [];
+    const visit = (children) => {
+      for (const token of children) {
+        if (token.type === "text" || token.type === "code_inline" || token.type === "math_inline" || token.type === "image") out.push(token.content);
+        else if (token.type === "softbreak" || token.type === "hardbreak") out.push(" ");
+        else if (token.children) visit(token.children);
+      }
+    };
+    for (const block of md.parseInline(String(text ?? ""), {})) if (block.children) visit(block.children);
+    return out.join("").replace(/\s+/g, " ").trim();
+  }
+
   // Headings (level and text), used for the outline. Code blocks are skipped.
   function headings(source) {
     const result = [];
@@ -745,5 +760,5 @@
     return result;
   }
 
-  return { render: (source) => md.render(source), renderBody, assemble, renderDocument, splitFrontMatter, headings, renderMath, webImages, rewriteImages };
+  return { render: (source) => md.render(source), renderBody, assemble, renderDocument, splitFrontMatter, plainText, headings, renderMath, webImages, rewriteImages };
 });

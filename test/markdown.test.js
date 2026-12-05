@@ -253,3 +253,19 @@ test("link-form cross-references work in the title block, in footnotes and in li
 test("both cross-reference forms produce the same element", () => {
   assert.equal(render("# A {#sec-a}\n\n[](#sec-a)"), render("# A {#sec-a}\n\n@sec-a"));
 });
+
+test("plainText: the text of inline Markdown without its markup, math as TeX", () => {
+  assert.equal(markdown.plainText("On $\\int e^{-x^2}\\,dx$ and *emphasis* and `code`"), "On \\int e^{-x^2}\\,dx and emphasis and code");
+  assert.equal(markdown.plainText("A [link](https://example.com) and ![alt text](x.png)\nnext line"), "A link and alt text next line");
+  assert.equal(markdown.plainText(""), "");
+  assert.equal(markdown.plainText(undefined), "");
+});
+
+test("front matter is YAML 1.2 core: a date stays the text that was written", () => {
+  const { meta } = markdown.splitFrontMatter("---\ndate: 2026-12-05 10:30:00\nwhen: 2026-12-05\nanswer: no\nflag: true\nn: 3\n---\n");
+  assert.equal(meta.date, "2026-12-05 10:30:00");
+  assert.equal(meta.when, "2026-12-05");
+  assert.equal(meta.answer, "no");
+  assert.equal(meta.flag, true);
+  assert.equal(meta.n, 3);
+});

@@ -232,8 +232,9 @@ The goal for now is a complete prototype; performance work comes last.
    - [x] the Node CLI `scripts/helium.js` builds a workspace folder to HTML or PDF with the same function
    - [x] a test that the CLI and the pipeline give the same HTML for the corpus (`test/cli.test.js`)
 4. **Front matter and the shell**
-   - [ ] YAML 1.2 core schema, every field reaches the template, inline Markdown in strings (math in titles)
-   - [ ] `pagetitle`, the plain-text title for `<title>`
+   - [x] YAML 1.2 core schema (a date stays the text that was written), inline Markdown in strings (math in titles)
+   - [ ] every front matter field reaches the template
+   - [x] the plain-text title for `<title>` (math as its TeX source); as the template variable `pagetitle` it comes with the template
    - [ ] workspace `helium.yaml` with defaults beneath the front matter
    - [ ] the Pandoc template subset, the default header partial, `template:` in the front matter
 5. **Resources**

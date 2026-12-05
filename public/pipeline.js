@@ -22,7 +22,7 @@
 
   // the title of the PDF: the front matter's, else the first heading, else the project name
   function documentTitle(meta, source, name) {
-    const title = typeof meta?.title === "string" ? meta.title.replace(/[*_`$]/g, "") : "";
+    const title = typeof meta?.title === "string" ? markdown.plainText(meta.title) : "";
     return title || markdown.headings(source)[0]?.text || name;
   }
 

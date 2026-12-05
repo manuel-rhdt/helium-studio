@@ -81,3 +81,9 @@ test("cli: a PDF comes out of the same HTML", { skip: hasUmbruch ? false : "publ
   assert.equal(pdf.subarray(0, 5).toString(), "%PDF-");
   assert.equal(result.pages, 1);
 });
+
+test("the title of the document is plain text: math as TeX, no emphasis marks", async () => {
+  const pipelineModule = require("../public/pipeline.js");
+  const built = await pipelineModule.build({ source: "---\ntitle: On $\\hbar$ and *emphasis*\n---\n\nx\n", name: "n", template: "", styleValues: {} });
+  assert.match(built.html, /<title>On \\hbar and emphasis<\/title>/);
+});
