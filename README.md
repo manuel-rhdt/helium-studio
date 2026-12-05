@@ -336,6 +336,29 @@ them in the JSON backup. In a linked GitHub project, **Save** commits the files 
 under its `assets/` directory, and **Open project** restores them from the same commit as the document.
 A file you remove from the workspace is removed from the GitHub project on the next Save.
 
+### Shell templates, defaults and extra style sheets
+
+Three front matter keys name files of the workspace (all under `assets/`; a file that is missing is reported in
+the log and listed in the Files panel under "Referenced by the document but not in the workspace").
+
+- `template: assets/shell.html` replaces the HTML around the text. The template language is a subset of
+  Pandoc's (`public/template.js`): `$var$`, `${var}`, `$author.name$`, `$if(x)$ … $elseif(y)$ … $else$ … $endif$`,
+  `$for(x)$ … $sep$ … $endfor$`, partials `$name()$`, `$-- comments`, and `$$` for a dollar sign. A control
+  directive alone on its line takes the line with it. Not implemented: pipes (`$x/uppercase$`) and
+  `$x:partial()$`. A partial is `name.html` in the folder of the template; `$header()$` (the title block, as
+  without a template) is built in unless that folder has a `header.html`. The default shell is
+  `$header()$<main>\n$body$</main>\n`.
+- The variables are HTML: strings are inline Markdown (so math works in a title), `abstract` is block Markdown,
+  lists and maps keep their shape. Every field of the front matter is a variable under its own name, and these
+  are set by Helium: `body`, `pagetitle` (the title as plain text, escaped), `author` (always a list of maps),
+  `fields` (a list of `{key, html}` for the fields the default title block shows beneath the date), `lang`.
+  The template inserts values as they are and does no escaping of its own.
+- `defaults: assets/defaults.yaml` (or a list of files, the first winning) holds fields that stand beneath the
+  front matter, for example `bibliography`, `csl`, `css`, `lang`, `template`. A field of the document replaces
+  the field of the same name as a whole.
+- `css: [assets/print.css]` appends style sheets after the template's own, in order. A relative `url(...)` is
+  read from the folder of the sheet and an image of the workspace is embedded.
+
 ### Citations and bibliographies
 
 Add your references as a **BibTeX** (`.bib`) file, or export **CSL JSON** from your reference manager, using
