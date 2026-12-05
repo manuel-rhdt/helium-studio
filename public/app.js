@@ -25,7 +25,6 @@
     template: typeof saved.template === "string" ? saved.template : window.HELIUM_DEFAULT_TEMPLATE,
     templateId: window.HELIUM_TEMPLATES.some((t) => t.id === saved.templateId) ? saved.templateId : "default",
     styleValues: saved.styleValues && typeof saved.styleValues === "object" ? saved.styleValues : {},
-    autoCompile: saved.autoCompile ?? true,
     layout: saved.layout || "split",
     editorWidth: saved.editorWidth || null,
     showSidebar: saved.showSidebar ?? true,
@@ -200,10 +199,8 @@
     persist();
     refreshHtmlView();
     $("pdf-viewer").classList.add("stale");
-    if (state.autoCompile) {
-      clearTimeout(autoTimer);
-      autoTimer = setTimeout(compile, AUTO_COMPILE_DELAY_MS);
-    }
+    clearTimeout(autoTimer);
+    autoTimer = setTimeout(compile, AUTO_COMPILE_DELAY_MS);
   }
 
   markdownDoc.on("change", () => {
@@ -229,7 +226,7 @@
       ? "Export the HTML and its stylesheet from the sidebar"
       : view === "css"
         ? "@settings comments define the Style sidebar"
-        : state.githubProject ? "Ctrl/⌘ + S to save" : "Ctrl/⌘ + S to recompile";
+        : state.githubProject ? "Ctrl/⌘ + S to save" : "";
     editor.setOption("readOnly", isHtml);
     editor.swapDoc({ markdown: markdownDoc, css: cssDoc, html: htmlDoc }[view]);
     if (isHtml) refreshHtmlView();
@@ -576,7 +573,6 @@
   let compiling = false;
   const BUSY_DELAY_MS = 400;
   let busyTimer = 0;
-  let busyShown = false;
   let pendingCompile = false;
   let lastPdf = null;
 
@@ -696,14 +692,12 @@
       return;
     }
     compiling = true;
-    // The button only shows that it is working once a compile has taken a while (a run of back-to-back
-    // compiles counts as one): compiles are usually so quick that showing it each time just flickers.
-    // The status text stays until the result replaces it, for the same reason.
-    if (!busyTimer && !busyShown) {
+    // Delay the progress indicator so quick compiles do not flicker.
+    const status = $("compile-status");
+    if (!busyTimer && !status.classList.contains("compiling")) {
       busyTimer = setTimeout(() => {
         busyTimer = 0;
-        busyShown = true;
-        document.querySelector(".recompile-group").classList.add("compiling");
+        status.classList.add("compiling");
       }, BUSY_DELAY_MS);
     }
 
@@ -748,8 +742,7 @@
     } else {
       clearTimeout(busyTimer);
       busyTimer = 0;
-      busyShown = false;
-      document.querySelector(".recompile-group").classList.remove("compiling");
+      status.classList.remove("compiling");
     }
   }
 
@@ -1250,29 +1243,6 @@
 
   // ---------- toolbar actions ----------
 
-  $("recompile").onclick = () => compile();
-
-  const menu = $("recompile-menu");
-  function syncAutoMenu() {
-    for (const b of menu.querySelectorAll("[data-auto]")) {
-      b.classList.toggle("selected", (b.dataset.auto === "on") === state.autoCompile);
-    }
-  }
-  $("recompile-menu-btn").onclick = (e) => {
-    e.stopPropagation();
-    menu.hidden = !menu.hidden;
-  };
-  menu.onclick = (e) => {
-    const b = e.target.closest("[data-auto]");
-    if (!b) return;
-    state.autoCompile = b.dataset.auto === "on";
-    syncAutoMenu();
-    persist();
-    menu.hidden = true;
-  };
-  document.addEventListener("click", () => (menu.hidden = true));
-  syncAutoMenu();
-
   $("download").onclick = async () => {
     if (GPU && !lastPdf && gpu) {
       // written from the layout that is on screen: no second module, no second layout
@@ -1459,8 +1429,7 @@
   $("project-name").oninput = (e) => {
     state.name = e.target.value;
     document.title = `${state.name} - Helium Studio`;
-    refreshHtmlView();
-    persist();
+    contentChanged();
   };
   document.title = `${state.name} - Helium Studio`;
 
@@ -1779,7 +1748,7 @@
         getProject: () => state.githubProject,
         setProject(project) {
           state.githubProject = project;
-          if (sourceView === "markdown") $("source-hint").textContent = project ? "Ctrl/⌘ + S to save" : "Ctrl/⌘ + S to recompile";
+          if (sourceView === "markdown") $("source-hint").textContent = project ? "Ctrl/⌘ + S to save" : "";
           save();
         },
         async replaceDocument(files, name, assets) {
