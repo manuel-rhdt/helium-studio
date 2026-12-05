@@ -205,6 +205,7 @@ plugin interface is designed after the boundary exists, not before.
 
 This is the to-do list. A box is checked when the code and its tests are on the branch; unchecked items
 are the plan, and the sections above say what each one means. The next unchecked item is the one to do.
+The goal for now is a complete prototype; performance work comes last.
 
 1. **The boundary and the corpus**
    - [x] `renderBody(source) → { body_html, model, errors }` and `assemble({ body_html, model })` in
@@ -212,29 +213,35 @@ are the plan, and the sections above say what each one means. The next unchecked
    - [x] the model is plain data that survives JSON (YAML dates become strings)
    - [x] golden corpus `test/golden/` (the four template examples and a regression document), compared
      byte for byte by `test/golden.test.js`; `node scripts/update-golden.js` rewrites it for a deliberate change
-2. **Structure pass and citations**
+2. **Equations, cross-references and citations**
    - [x] `\label{eq:gauss}` inside display math becomes the equation's id, as `$$ … $$ {#eq-gauss}` does; the
      first label names the equation and all are removed from the TeX (row labels in `aligned` are not supported)
    - [x] link-form cross-references: `[](#eq-gauss)` is the same reference as `@eq-gauss`; a link with text
-     stays a link. (The text is still made by the style sheet until the next item moves it into the pipeline.)
+     stays a link
    - [x] citations `[@key, p. 3]`, `@key`, `[-@key]` and a bibliography from a CSL JSON file with citeproc-js,
      in document order, with CSL styles and locales (`public/citations.js`, glue in `markdown.js`)
    - [ ] a `.bib` (BibTeX) file as the bibliography
-   - [ ] citeproc-js vendored into `public/` instead of loaded from jsDelivr (see "Citations and bibliographies")
    - [ ] citations in the abstract and other front matter fields (they are not formatted yet)
    - [ ] a golden document with citations (the golden helper must prepare the citations first, which is async)
-3. [ ] **Worker and caching:** the whole pipeline runs in the worker; each stage is cached by input hash
+3. **One pipeline for the page and the command line**
+   - [ ] `public/pipeline.js`: `build(workspace) → { html, css, errors }`, the page's `buildOutput` moved out of `app.js`
+   - [ ] the page uses it
+   - [ ] the Node CLI `scripts/helium.js` builds a workspace folder to HTML or PDF with the same function
+   - [ ] a test that the CLI and the page's path give the same HTML for the corpus
 4. **Front matter and the shell**
    - [ ] YAML 1.2 core schema, every field reaches the template, inline Markdown in strings (math in titles)
    - [ ] `pagetitle`, the plain-text title for `<title>`
    - [ ] workspace `helium.yaml` with defaults beneath the front matter
    - [ ] the Pandoc template subset, the default header partial, `template:` in the front matter
 5. **Resources**
-   - [ ] paths resolved relative to the file that declares them; the Files sidebar flags missing references
-   - [ ] a virtual file map in umbruch's `render`, replacing the `data:` URI adapter
-6. [ ] **The Node CLI:** the same stages, the same assembled HTML as the browser
-7. [ ] **Template packages, then plugins** (hast document transforms, run in a sandboxed iframe)
-8. [ ] **The workspace acceptance test** described under Tests
+   - [ ] the Files sidebar flags references that do not resolve (images, the bibliography, the style, the template)
+   - [ ] `css:` entries in the front matter, loaded after the base style sheet in order
+6. [ ] **The workspace acceptance test** described under Tests
+7. **Later**
+   - [ ] citeproc-js vendored into `public/` instead of loaded from jsDelivr (see "Citations and bibliographies")
+   - [ ] a virtual file map in umbruch's `render` (a change in the umbruch repository), replacing the `data:` URI adapter
+   - [ ] performance: cache each stage by input hash (citations first); a worker only if the measured main-thread time needs it
+   - [ ] template packages, then plugins (hast document transforms, run in a sandboxed iframe)
 
 ### Backlog beyond the three core needs
 
