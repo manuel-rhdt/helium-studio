@@ -351,6 +351,23 @@
   md.use(attrsPlugin, { leftDelimiter: "{", rightDelimiter: "}", allowedAttributes: [] });
   md.core.ruler.push("collect_ids", collectIds);
 
+  // A link without text whose target is an id of a known kind, `[](#eq-gauss)`, is a cross-reference like
+  // `@eq-gauss`: it gets the generated text. A link with text is the author's own and stays a link.
+  const LINK_XREF = new RegExp(`^#((?:${XREF_KINDS.join("|")})[-:][\\w:.-]*[\\w])$`);
+  md.core.ruler.push("link_xrefs", (state) => {
+    for (const block of state.tokens) {
+      const children = block.type === "inline" ? block.children : null;
+      for (let i = 0; children && i < children.length - 1; i++) {
+        if (children[i].type !== "link_open" || children[i + 1].type !== "link_close") continue;
+        const m = (children[i].attrGet("href") ?? "").match(LINK_XREF);
+        if (!m) continue;
+        const token = new state.Token("xref", "a", 0);
+        token.meta = { id: m[1] };
+        children.splice(i, 2, token);
+      }
+    }
+  });
+
   // With `env.sourceLines`, every block says which lines of the source it came from (`data-src-line`, and
   // `data-src-end`, which is the line after its last one; both from 0). The preview asks the layout where such elements were
   // put, to scroll along with the editor. A `data-` attribute does not make a PDF destination as an `id`

@@ -40,7 +40,8 @@ $$
 E = mc^2 \label{eq:energy}
 $$
 
-See @eq-system, @eq:energy, @sec-text and @thm-main; @fig-missing has no target.
+See @eq-system, @eq:energy, @sec-text and @thm-main; @fig-missing has no target. The link form
+[](#thm-main) is the same reference, and [the theorem](#thm-main) is an ordinary link.
 
 ::: {.theorem #thm-main title="Main result"}
 For all $x$, $f(x) \ge 0$.

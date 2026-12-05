@@ -228,3 +228,28 @@ test("cross-reference kinds are read from the id, with either separator", () => 
   assert.match(render("@lem:name and @eq-x."), /xref-lem[^>]*href="#lem:name"/);
   assert.doesNotMatch(render("write to ada@sec-x.org and ada@sec:x.org"), /xref/);
 });
+
+test("an empty link to an id of a known kind is a cross-reference", () => {
+  const html = render("## S {#sec-s}\n\nSee [](#sec-s), [](#eq:gauss) and [](#thm-nope).");
+  assert.match(html, /See <a class="xref xref-sec xref-level-2" href="#sec-s"><span class="xref-id">sec-s<\/span><\/a>,/);
+  assert.match(html, /<a class="xref xref-eq xref-missing" href="#eq:gauss">/);
+  assert.match(html, /<a class="xref xref-thm xref-missing" href="#thm-nope">/);
+});
+
+test("a link with text, or to an id without a known kind, stays an ordinary link", () => {
+  const html = render("## S {#sec-s}\n\n[the section](#sec-s) and [](#intro) and [](https://example.com/#sec-s).");
+  assert.match(html, /<a href="#sec-s">the section<\/a>/);
+  assert.match(html, /<a href="#intro"><\/a>/);
+  assert.match(html, /<a href="https:\/\/example.com\/#sec-s"><\/a>/);
+  assert.doesNotMatch(html, /xref/);
+});
+
+test("link-form cross-references work in the title block, in footnotes and in lists", () => {
+  const { html } = markdown.renderDocument("---\ntitle: T\nabstract: |\n  See [](#sec-a).\n---\n\n# A {#sec-a}\n\n- item [](#sec-a)[^n]\n\n[^n]: note [](#sec-a)\n");
+  assert.equal((html.match(/class="xref xref-sec xref-level-1"/g) ?? []).length, 3);
+  assert.doesNotMatch(html, /xref-missing/);
+});
+
+test("both cross-reference forms produce the same element", () => {
+  assert.equal(render("# A {#sec-a}\n\n[](#sec-a)"), render("# A {#sec-a}\n\n@sec-a"));
+});
