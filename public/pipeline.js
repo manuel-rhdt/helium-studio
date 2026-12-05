@@ -66,12 +66,43 @@
     }
   }
 
+  // `defaults: assets/defaults.yaml` (or a list of files, the first one winning) names YAML files of fields that
+  // stand beneath the front matter: a field of the document replaces the field of the same name as a whole.
+  // They are read before anything else, since they may name the bibliography, the style or the template.
+  function applyDefaults(frontMatter, files) {
+    const { meta, errors } = frontMatter;
+    if (meta.defaults == null) return;
+    const read = textReader(files);
+    const names = Array.isArray(meta.defaults) ? meta.defaults : [meta.defaults];
+    const merged = {};
+    for (const entry of [...names].reverse()) {
+      const path = typeof entry === "string" ? entry.replace(/^\.\//, "") : "";
+      let text;
+      try {
+        text = assets.validPath(path) ? read(path) : undefined;
+      } catch {
+        errors.push(`defaults: ${path} is not valid UTF-8 text`);
+        continue;
+      }
+      if (text === undefined) {
+        errors.push(`defaults: ${path || String(entry)} not found (a file under assets/)`);
+        continue;
+      }
+      const parsed = markdown.parseYamlMap(text, path);
+      errors.push(...parsed.errors);
+      delete parsed.meta.defaults; // no nesting
+      Object.assign(merged, parsed.meta);
+    }
+    frontMatter.meta = { ...merged, ...meta };
+  }
+
   // `options.stylesheetHref` links the style sheet instead of embedding it (the HTML export),
   // `options.sourceLines` marks the blocks with their source lines (the GPU preview), and
   // `options.citationLoaders` replaces how citeproc-js, BibTeX and the CSL files are loaded (Node).
   // The problems of the document (front matter that is not valid YAML, citations) are returned as `errors`.
   async function build({ source, name, template, styleValues, files = new Map() }, options = {}) {
     const frontMatter = markdown.splitFrontMatter(source);
+    applyDefaults(frontMatter, files);
     let citations;
     if (Object.hasOwn(frontMatter.meta, "bibliography")) {
       try {

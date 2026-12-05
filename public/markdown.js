@@ -541,6 +541,18 @@
     if (typeof meta !== "object" || Array.isArray(meta)) return { meta: {}, body: String(source), errors: [] }; // not front matter
     return { meta, body: blank(source, m[0]), errors: [] };
   }
+  // A YAML file that is a map (a defaults file): { meta, errors }, the errors naming the file.
+  function parseYamlMap(text, name) {
+    let meta;
+    try {
+      meta = yaml.load(String(text), { schema: yaml.CORE_SCHEMA });
+    } catch (err) {
+      return { meta: {}, errors: [`${name}: ${err.reason || err.message}${err.mark ? ` (line ${err.mark.line + 1})` : ""}`] };
+    }
+    if (meta == null) return { meta: {}, errors: [] };
+    if (typeof meta !== "object" || Array.isArray(meta)) return { meta: {}, errors: [`${name}: expected a map of fields`] };
+    return { meta, errors: [] };
+  }
   const blank = (source, block) => "\n".repeat(block.split("\n").length - 1) + String(source).slice(block.length);
 
   const scalar = (value) =>
@@ -570,7 +582,7 @@
   // with a text value as <div class="field">, in the order written, and the abstract last. `lang` is
   // the language of the document (for hyphenation) and not shown.
   function shownKeys(meta) {
-    const used = new Set(["title", "subtitle", "author", "authors", "date", "abstract", "lang", "template"]);
+    const used = new Set(["title", "subtitle", "author", "authors", "date", "abstract", "lang", "template", "defaults"]);
     if (Object.hasOwn(meta, "bibliography")) {
       for (const key of ["bibliography", "csl", "reference-section-title"]) used.add(key);
     }
@@ -814,5 +826,5 @@
     return result;
   }
 
-  return { render: (source) => md.render(source), renderBody, assemble, DEFAULT_SHELL, templateVariables, headerHtml, renderDocument, splitFrontMatter, plainText, headings, renderMath, webImages, rewriteImages };
+  return { render: (source) => md.render(source), renderBody, assemble, DEFAULT_SHELL, parseYamlMap, templateVariables, headerHtml, renderDocument, splitFrontMatter, plainText, headings, renderMath, webImages, rewriteImages };
 });

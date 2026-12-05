@@ -235,7 +235,7 @@ The goal for now is a complete prototype; performance work comes last.
    - [x] YAML 1.2 core schema (a date stays the text that was written), inline Markdown in strings (math in titles)
    - [x] every front matter field reaches the template (`markdown.templateVariables`: HTML strings, lists and maps keep their shape, plus `fields`, `pagetitle`, `body`)
    - [x] the plain-text title for `<title>` (math as its TeX source); as the template variable `pagetitle` it comes with the template
-   - [ ] workspace `helium.yaml` with defaults beneath the front matter
+   - [x] defaults beneath the front matter: `defaults: assets/defaults.yaml` (or a list; the first file wins) names YAML files whose fields a document's own front matter replaces (a workspace-wide `helium.yaml` was dropped, since the page files live under `assets/`)
    - [x] the Pandoc template subset (`public/template.js`: variables, `if`/`elseif`/`else`, `for`/`sep`, partials, comments, `$$`), the built-in `header` partial, `template: assets/shell.html` in the front matter (a template that fails falls back to the default shell and reports why)
 5. **Resources**
    - [ ] the Files sidebar flags references that do not resolve (images, the bibliography, the style, the template)

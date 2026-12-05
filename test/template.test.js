@@ -98,3 +98,19 @@ test("a template that cannot be used falls back to the default shell and says so
   assert.match(r.html, /<main>/);
   assert.doesNotMatch(r.html, /class="template"/);
 });
+
+test("defaults: files stand beneath the front matter", async () => {
+  const files = {
+    "assets/a.yaml": "lang: fr\ntemplate: assets/s.html\ntitle: From defaults\n",
+    "assets/b.yaml": "lang: de\nextra: b\n",
+    "assets/s.html": "<p>$lang$ $title$ $extra$</p>$body$",
+  };
+  const { html, errors } = await run("---\ndefaults: [assets/a.yaml, assets/b.yaml]\ntitle: Mine\n---\nText\n", files);
+  assert.deepEqual(errors, []);
+  assert.match(html, /<p>fr Mine b<\/p>/);
+  const missing = await run("---\ndefaults: assets/none.yaml\n---\nText\n");
+  assert.match(missing.errors[0], /defaults: assets\/none\.yaml not found/);
+  const bad = await run("---\ndefaults: assets/bad.yaml\n---\nText\n", { "assets/bad.yaml": "a: [\n" });
+  assert.match(bad.errors[0], /^assets\/bad\.yaml: /);
+  assert.doesNotMatch(missing.html, /class="defaults"/);
+});
