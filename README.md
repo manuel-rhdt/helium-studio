@@ -89,7 +89,8 @@ sidebar save and read `main.md`, `style.css`, `settings.json` or everything in o
 
 The **HTML** tab shows the generated document with a link to its stylesheet. Choose **HTML (.html)**
 and **HTML stylesheet (.css)** from **Export** and keep both downloads in the same folder. The
-HTML stylesheet includes the selected style settings and is separate from the editable `style.css`.
+HTML stylesheet includes the selected style settings and the colors for language-tagged code fences,
+and is separate from the editable `style.css`.
 
 ### Workspace files
 
