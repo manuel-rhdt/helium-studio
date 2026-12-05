@@ -87,12 +87,21 @@ The document is saved in the browser's `localStorage`. A tab does not overwrite 
 tab saved: it says so and offers to download its copy, reload or overwrite. **Export** and **Import** below the
 sidebar save and read `main.md`, `style.css`, `settings.json` or everything in one `.json` file.
 
-### Optional GitHub backup
+### GitHub projects
 
-The **Storage** tab is available on deployments configured with a GitHub App. **Commit** publishes the
-same workspace JSON as **Export → Everything** to the owner, repository, path, and branch you enter.
-For an existing file or a conflict, compare the remote and local copies and confirm the GitHub version
-before committing again. The token and the current destination are kept in the tab's session storage.
+On deployments configured with a GitHub App, choose **Open from GitHub**, sign in, and select an installed
+repository and branch. Use **Open project** to load that project on any device, or **Use current document**
+to start a project in an unused location. The project lives in the repository root or the folder you enter.
+The branch needs an initial commit, such as a README added when creating the repository.
+
+Click **Save** or press **Ctrl/⌘ + S** to commit changed project files together. The status shows a link to
+the commit. Helium Studio uses `main.md` for the Markdown, `style.css` for the stylesheet, and
+`settings.json` for the name and style settings. These are ordinary files you can edit outside Studio.
+Typing saves a browser draft. If the project files changed on GitHub, compare the two versions before
+opening the GitHub copy or saving the local draft over the version you reviewed.
+
+Projects saved by the earlier GitHub feature can still be opened from `workspace.json`. Use **Open an older JSON
+backup** for a custom path. The next Save writes the split files alongside the old backup when you select its folder.
 
 1. Register a GitHub App with **Contents: Read and write** repository permission, set the exact callback
    URL (for example `https://helium-studio.netlify.app/auth/callback`), and install it on the repositories

@@ -296,20 +296,57 @@ svg {
   cursor: pointer;
 }
 .reset-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 12px 0; }
-.reset-row[data-compare-row][hidden] { display: none; }
-.github-comparison { margin: 12px; font-size: 13px; }
-.github-comparison textarea {
-  display: block;
-  box-sizing: border-box;
+.github-project-bar, .github-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.github-project-bar {
+  flex: none;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--panel-border);
+}
+.github-project-bar button[hidden] { display: none; }
+.github-project-bar [data-save]:enabled {
+  border-color: var(--green);
+  background: var(--green);
+  color: white;
+}
+.github-status { min-width: 0; overflow-wrap: anywhere; }
+.github-status a { color: inherit; font-family: var(--mono); }
+.github-project-dialog {
+  width: min(620px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: 18px;
+  color: var(--text);
+  background: var(--panel-bg);
+  border: 1px solid var(--panel-border);
+  border-radius: 8px;
+}
+.github-project-dialog::backdrop { background: rgb(0 0 0 / 45%); }
+.github-project-dialog h2 { margin: 0 0 12px; font-size: 18px; }
+.github-project-dialog label { display: block; margin: 8px 0; }
+.github-project-dialog label span { color: var(--muted); }
+.github-project-dialog select, .github-project-dialog input, .github-project-dialog textarea {
   width: 100%;
-  min-height: 7em;
-  margin: 4px 0 8px;
+  display: block;
+  margin-top: 4px;
+  padding: 6px;
+  font: inherit;
   color: var(--text);
   background: var(--bg-input, var(--panel-bg));
   border: 1px solid var(--panel-border);
   border-radius: 4px;
+}
+.github-project-dialog button[hidden] { display: none; }
+.github-project-dialog .github-actions { margin-top: 12px; }
+.github-comparison { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 8px; }
+.github-comparison textarea {
+  min-height: 12em;
   resize: vertical;
   white-space: pre;
+  font-family: var(--mono);
 }
 .reset-btn {
   display: block;

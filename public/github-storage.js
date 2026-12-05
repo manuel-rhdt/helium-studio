@@ -1,242 +1,337 @@
-import { readFile, writeFile } from "./github.js";
+import { listBranches, listRepositories } from "./github.js";
 import { authorize, clearToken, discardAuthorization, exchange, takeAuthorization, tokenRecord } from "./github-auth.js";
+import { openProject, projectFiles, projectTarget, saveProject } from "./github-project.js";
 
-const DESTINATION_KEY = "helium-studio:github-destination";
-const BASELINE_KEY = "helium-studio:github-baseline";
-const CALLBACK_PREFIX = "#github-callback?";
-const fields = ["owner", "repo", "path", "branch"];
+const callbackPrefix = "#github-callback?";
+const repositoryName = ({ owner, repo }) => `${owner}/${repo}`;
+const projectName = (target) => `${repositoryName(target)} · ${target.branch}${target.dir ? ` · ${target.dir}` : ""}`;
+const projectUrl = (target, head) => `https://github.com/${encodeURIComponent(target.owner)}/${encodeURIComponent(target.repo)}/commit/${encodeURIComponent(head)}`;
 
-function destinationKey({ owner, repo, path, branch }) {
-  return JSON.stringify([owner.toLowerCase(), repo.toLowerCase(), path, branch]);
-}
+export function mountGitHubStorage({ clientId, snapshot, onSave, getProject, setProject, replaceDocument }) {
+  const bar = document.createElement("div");
+  bar.className = "github-project-bar";
+  bar.innerHTML = `
+    <button class="reset-btn" type="button" data-picker>Open from GitHub</button>
+    <button class="reset-btn" type="button" data-save disabled>Save</button>
+    <div class="github-status" role="status"><span data-status></span> <a data-commit hidden></a></div>
+    <button class="reset-btn" type="button" data-conflict hidden>Compare changes</button>`;
+  document.querySelector(".toolbar").after(bar);
 
-export function mountGitHubStorage({ clientId, snapshot, selectTab, reveal }) {
-  const tab = document.createElement("button");
-  tab.dataset.sideTab = "storage";
-  tab.role = "tab";
-  tab.textContent = "Storage";
-  tab.onclick = () => selectTab("storage");
-  document.querySelector(".side-tabs").append(tab);
-
-  const panel = document.createElement("div");
-  panel.id = "storage-panel";
-  panel.className = "side-body";
-  panel.hidden = true;
-  panel.innerHTML = `
-    <p class="side-note">Commit the workspace JSON to GitHub.</p>
-    <form>
-      <label class="control"><span>Owner</span><input type="text" name="owner" required spellcheck="false"></label>
-      <label class="control"><span>Repository</span><input type="text" name="repo" required spellcheck="false"></label>
-      <label class="control"><span>Path</span><input type="text" name="path" value="workspace.json" required spellcheck="false"></label>
-      <label class="control"><span>Branch</span><input type="text" name="branch" value="main" required spellcheck="false"></label>
-      <div class="reset-row">
-        <button class="reset-btn" type="button" data-connect>Connect GitHub</button>
-        <button class="reset-btn" type="submit">Commit</button>
+  const dialog = document.createElement("dialog");
+  dialog.className = "github-project-dialog";
+  dialog.setAttribute("aria-labelledby", "github-project-title");
+  dialog.innerHTML = `
+    <h2 id="github-project-title">GitHub project</h2>
+    <button class="reset-btn" type="button" data-connect>Connect GitHub</button>
+    <p data-dialog-status role="status"></p>
+    <div data-project-fields hidden>
+      <label>Repository<select name="repository"></select></label>
+      <label>Branch<select name="branch"></select></label>
+      <label>Project folder <span>(optional)</span><input name="folder" type="text" placeholder="Repository root" spellcheck="false"></label>
+      <details>
+        <summary>Open an older JSON backup</summary>
+        <label>Backup file path<input name="legacy" type="text" spellcheck="false" placeholder="workspace.json"></label>
+      </details>
+      <div class="github-actions">
+        <button class="reset-btn" type="button" data-open>Open project</button>
+        <button class="reset-btn" type="button" data-use>Use current document</button>
       </div>
-    </form>
-    <p class="side-note" role="status">not connected</p>
-    <div class="reset-row" data-compare-row hidden>
-      <button class="reset-btn" type="button" data-compare>Compare with GitHub</button>
     </div>
-    <div class="github-comparison" hidden>
-      <label>GitHub version<textarea data-remote readonly></textarea></label>
-      <label>Local workspace<textarea data-local readonly></textarea></label>
-      <button class="reset-btn" type="button" data-accept>Confirm version for next commit</button>
+    <div data-review hidden>
+      <label>File<select name="compare-file"></select></label>
+      <div class="github-comparison">
+        <label>On GitHub<textarea name="remote" readonly></textarea></label>
+        <label>In this editor<textarea name="local" readonly></textarea></label>
+      </div>
+      <div class="github-actions">
+        <button class="reset-btn" type="button" data-load-latest>Open GitHub version</button>
+        <button class="reset-btn" type="button" data-keep>Keep local version</button>
+      </div>
+    </div>
+    <div class="github-actions">
+      <button class="reset-btn" type="button" data-close>Close</button>
+      <button class="reset-btn" type="button" data-local-only hidden>Work locally</button>
     </div>`;
-  document.getElementById("outline-panel").after(panel);
+  document.body.append(dialog);
 
-  const form = panel.querySelector("form");
-  const status = panel.querySelector("[role=status]");
-  const compareRow = panel.querySelector("[data-compare-row]");
-  const comparison = panel.querySelector(".github-comparison");
+  const control = (attribute) => dialog.querySelector(`[data-${attribute}]`);
+  const field = (name) => dialog.querySelector(`[name="${name}"]`);
+  const picker = bar.querySelector("[data-picker]");
+  const saveButton = bar.querySelector("[data-save]");
+  const conflictButton = bar.querySelector("[data-conflict]");
+  const commitLink = bar.querySelector("[data-commit]");
+  const repositories = new Map();
   let busy = false;
+  let saving = false;
+  let queued = null;
   let redirecting = false;
 
-  const say = (message) => { status.textContent = message; };
-  const currentTarget = () => Object.fromEntries(fields.map((name) => [name, form.elements[name].value.trim()]));
-  const restoreTarget = (target) => {
-    for (const name of fields) form.elements[name].value = target[name];
-  };
-  const saveTarget = (target) => sessionStorage.setItem(DESTINATION_KEY, JSON.stringify(target));
-  const saveBaseline = (target, sha) =>
-    sessionStorage.setItem(BASELINE_KEY, JSON.stringify({ target: destinationKey(target), sha }));
-
-  function connectionStatus() {
-    const token = tokenRecord(sessionStorage);
-    if (!token) return "not connected";
-    return token.expiresAt > Date.now() ? "connected" : "token expired — reconnect";
-  }
-
-  function currentToken() {
-    const token = tokenRecord(sessionStorage);
-    return token?.expiresAt > Date.now() ? token.value : undefined;
-  }
-
-  function setBusy(value) {
-    busy = value;
-    for (const control of panel.querySelectorAll("input, button")) control.disabled = value;
-  }
-
-  async function run(action) {
-    if (busy) return;
-    setBusy(true);
-    try {
-      await action();
-    } catch (error) {
-      say(`error: ${error.message}`);
-    } finally {
-      if (!redirecting) setBusy(false);
+  function say(message, link) {
+    bar.querySelector("[data-status]").textContent = message;
+    control("dialog-status").textContent = message;
+    commitLink.hidden = !link;
+    if (link) {
+      commitLink.href = link.url;
+      commitLink.textContent = link.sha.slice(0, 7);
+      commitLink.title = link.sha;
+      commitLink.target = "_blank";
+      commitLink.rel = "noopener noreferrer";
     }
   }
 
-  function hideComparison() {
-    compareRow.hidden = true;
-    comparison.hidden = true;
+  function showProject(project, message = "GitHub project") {
+    if (project) say(`${message} ${projectName(project.target)} ·`, { sha: project.head, url: projectUrl(project.target, project.head) });
+    else say("Local document");
   }
 
-  function conflict(target) {
-    comparison.hidden = true;
-    compareRow.hidden = false;
-    say("conflict: the file changed on GitHub");
-    panel.querySelector("[data-compare]").onclick = () => run(async () => {
-      const token = currentToken();
-      if (!token) {
-        say(connectionStatus());
-        return;
-      }
-      let remote;
-      try {
-        remote = await readFile({ ...target, token });
-      } catch (error) {
-        if (error.reason === "auth") {
-          clearToken(sessionStorage);
-          say("token expired — reconnect");
-          return;
-        }
-        if (error.reason !== "notfound") throw error;
-      }
-      panel.querySelector("[data-remote]").value = remote?.text ?? "File missing on GitHub.";
-      panel.querySelector("[data-local]").value = snapshot();
-      comparison.hidden = false;
-      panel.querySelector("[data-accept]").onclick = () => run(() => {
-        saveBaseline(target, remote?.sha);
-        hideComparison();
-        say("GitHub version confirmed. Commit to save the local workspace.");
-      });
-    });
+  function token() {
+    const record = tokenRecord(sessionStorage);
+    return record?.expiresAt > Date.now() ? record.value : undefined;
   }
 
-  async function connect(pending, text) {
-    say(pending ? "saving to GitHub…" : "connecting to GitHub…");
-    const url = await authorize({
-      clientId, origin: location.origin, storage: sessionStorage,
-      search: location.search, pending, text,
-    });
-    // Let the browser paint the status before handing the tab to GitHub.
+  function updateControls() {
+    picker.disabled = busy;
+    conflictButton.disabled = busy;
+    saveButton.disabled = busy || !getProject();
+    for (const element of dialog.querySelectorAll("input, button, select")) element.disabled = busy;
+    if (!busy) {
+      const available = field("repository").value && field("branch").value;
+      control("open").disabled = control("use").disabled = !available;
+    }
+  }
+
+  async function connect(pending, files) {
+    const message = pending ? "Saving to GitHub…" : "Connecting to GitHub…";
+    say(message);
+    const url = await authorize({ clientId, origin: location.origin, storage: sessionStorage,
+      search: location.search, pending, text: files });
     await new Promise((resolve) => setTimeout(resolve, 120));
     location.assign(url);
     redirecting = true;
   }
 
-  async function commit(operation, text, canReconnect = true) {
-    const token = currentToken();
-    if (!token) {
-      if (canReconnect) return connect(operation, text);
-      say("token expired — reconnect");
-      return;
-    }
-    say("saving to GitHub…");
-    let result;
+  async function run(action, pending, files) {
+    if (busy) return;
+    busy = true;
+    updateControls();
     try {
-      if (!operation.sha) {
-        try {
-          await readFile({ ...operation, token });
-          conflict(operation);
-          return;
-        } catch (error) {
-          if (error.reason !== "notfound") throw error;
-        }
+      const access = token();
+      if (!access) await connect(pending, files);
+      else {
+        await action(access);
+        return true;
       }
-      result = await writeFile({ ...operation, token, text });
     } catch (error) {
-      if (error.reason === "conflict") {
-        conflict(operation);
-        return;
+      if (error.reason === "auth") {
+        clearToken(sessionStorage);
+        try {
+          await connect(pending, files);
+        } catch (connectError) {
+          say(`GitHub authorization failed. ${connectError.message}`);
+        }
+      } else if (error.reason === "conflict") {
+        conflictButton.hidden = false;
+        say("GitHub has newer changes. Your local draft is still in the editor.");
+      } else {
+        say(`GitHub error. ${error.message}`);
       }
-      if (error.reason !== "auth") throw error;
-      clearToken(sessionStorage);
-      if (canReconnect) return connect(operation, text);
-      say("token expired — reconnect");
-      return;
+    } finally {
+      if (!redirecting) {
+        busy = false;
+        updateControls();
+      }
     }
-    saveBaseline(operation, result.sha);
-    say(`committed ${result.commitSha.slice(0, 7)}`);
   }
 
-  form.addEventListener("input", () => {
+  function showDialog(review = false) {
+    control("review").hidden = !review;
+    control("project-fields").hidden = review || !token();
+    control("connect").hidden = review || Boolean(token());
+    control("local-only").hidden = review || !getProject();
+    if (!dialog.open) dialog.showModal();
+  }
+
+  async function showBranches(access, preferred) {
+    const project = repositories.get(field("repository").value);
+    const select = field("branch");
+    select.replaceChildren();
+    if (!project) return;
+    const branches = await listBranches({ token: access, ...project });
+    const preferredBranch = branches.includes(preferred) ? preferred : project.defaultBranch;
+    select.replaceChildren(...branches.map((branch) => new Option(branch, branch, false, branch === preferredBranch)));
+    control("dialog-status").textContent = branches.length ? "" : "This repository needs an initial commit on GitHub.";
+  }
+
+  async function showRepositories(access) {
+    say("Loading GitHub repositories…");
+    repositories.clear();
+    for (const repo of await listRepositories(access)) repositories.set(repositoryName(repo), repo);
+    const select = field("repository");
+    select.replaceChildren(new Option("Choose a repository", ""),
+      ...[...repositories.keys()].map((name) => new Option(name, name)));
+    const current = getProject()?.target;
+    const legacy = JSON.parse(sessionStorage.getItem("helium-studio:github-destination"));
+    const selected = current ?? legacy;
+    if (selected && repositories.has(repositoryName(selected))) {
+      select.value = repositoryName(selected);
+      field("folder").value = current?.dir ?? legacy?.path?.split("/").slice(0, -1).join("/") ?? "";
+      field("legacy").value = current?.legacyPath ?? legacy?.path ?? "";
+    }
+    showDialog();
+    showProject(getProject());
+    await showBranches(access, selected?.branch);
+    if (!repositories.size) control("dialog-status").textContent = "Install the GitHub App on a repository you can access, then reopen this picker.";
+  }
+
+  function target() {
+    const repo = repositories.get(field("repository").value);
+    const branch = field("branch").value;
+    if (!repo || !branch) throw new Error("Choose a repository and branch.");
+    return projectTarget({ ...repo, branch, dir: field("folder").value, legacyPath: field("legacy").value });
+  }
+
+  function bind(project, message) {
+    setProject(project);
+    conflictButton.hidden = true;
+    showProject(project, message);
+    dialog.close();
+  }
+
+  async function open(access, useCurrent) {
+    const selected = target();
+    say("Opening GitHub project…");
+    const data = await openProject(selected, access);
+    if (useCurrent && data.files.length) throw new Error("This location already contains a project. Choose Open project.");
+    if (!useCurrent && !data.files.length) throw new Error("No project files found. Choose Use current document to start a project here.");
+    if (!useCurrent && !replaceDocument(data.files, selected.repo)) {
+      showProject(getProject());
+      return;
+    }
+    bind({ target: selected, head: data.head }, useCurrent ? "Linked" : "Opened");
+  }
+
+  async function write(access, project, files) {
+    say("Saving to GitHub…");
+    const result = await saveProject(project, access, files);
+    setProject({ target: project.target, head: result.head });
+    conflictButton.hidden = true;
+    if (result.commit) say(`Saved ${projectName(project.target)} · commit`, result.commit);
+    else showProject(getProject(), "Up to date");
+  }
+
+  function save(files) {
+    if (!getProject()) return;
+    if (!files) {
+      const current = snapshot();
+      files = Object.fromEntries(projectFiles.map((name) => [name, current[name]]));
+    }
+    if (saving) {
+      queued = files;
+      return;
+    }
     if (busy) return;
-    hideComparison();
-    say(connectionStatus());
-  });
-  panel.querySelector("[data-connect]").onclick = () => run(() => {
-    saveTarget(currentTarget());
-    return connect();
-  });
-  form.onsubmit = (event) => {
-    event.preventDefault();
-    run(() => {
-      const target = currentTarget();
-      if (fields.some((name) => !target[name])) throw new Error("Enter an owner, repository, path and branch");
-      saveTarget(target);
-      hideComparison();
-      const baseline = JSON.parse(sessionStorage.getItem(BASELINE_KEY));
-      const sha = baseline?.target === destinationKey(target) ? baseline.sha : undefined;
-      const operation = { kind: "commit", ...target, message: "Save Helium Studio workspace" };
-      if (sha) operation.sha = sha;
-      return commit(operation, snapshot());
+    const project = getProject();
+    saving = true;
+    run((access) => write(access, project, files), { kind: "save-project", project }, files).then((saved) => {
+      saving = false;
+      const latest = queued;
+      queued = null;
+      if (saved && latest) save(latest);
     });
+  }
+
+  async function compare(access) {
+    const { target: selected } = getProject();
+    const data = await openProject(selected, access);
+    const filenames = field("compare-file");
+    const names = new Set([...projectFiles, ...data.files.map(({ name }) => name)]);
+    filenames.replaceChildren(...[...names].map((name) => new Option(name, name)));
+    filenames.onchange = () => {
+      const name = filenames.value;
+      field("remote").value = data.files.find((file) => file.name === name)?.text ?? "File missing on GitHub.";
+      field("local").value = snapshot()[name] ?? "File missing in editor.";
+    };
+    filenames.onchange();
+    control("load-latest").onclick = () => run(() => {
+      if (!data.files.length) {
+        control("dialog-status").textContent = "GitHub no longer has project files at this location.";
+        return;
+      }
+      if (replaceDocument(data.files, selected.repo)) bind({ target: selected, head: data.head }, "Opened");
+    });
+    control("keep").onclick = () => {
+      if (confirm("Keep the local draft? The next Save can replace the GitHub version you reviewed.")) {
+        bind({ target: selected, head: data.head }, "Ready to save");
+      }
+    };
+    showDialog(true);
+    control("dialog-status").textContent = "Compare the latest GitHub files with the local draft.";
+  }
+
+  picker.onclick = () => {
+    showDialog();
+    if (token()) run(showRepositories);
   };
+  control("close").onclick = () => dialog.close();
+  control("local-only").onclick = () => {
+    bind(null);
+    updateControls();
+  };
+  control("connect").onclick = () => run(showRepositories);
+  field("repository").onchange = () => {
+    field("folder").value = field("legacy").value = "";
+    run(showBranches);
+  };
+  control("open").onclick = () => run((access) => open(access, false));
+  control("use").onclick = () => run((access) => open(access, true));
+  saveButton.onclick = onSave;
+  conflictButton.onclick = () => run(compare);
 
   function cancelled() {
     const transaction = discardAuthorization(sessionStorage);
-    if (transaction) {
-      reveal();
-      say(transaction.pending ? "authorization cancelled — pending commit dropped" : "authorization cancelled");
+    if (transaction) say("GitHub authorization cancelled. Your draft is still local.");
+  }
+  window.addEventListener("pageshow", ({ persisted }) => {
+    if (!persisted || !redirecting) return;
+    redirecting = busy = false;
+    updateControls();
+    cancelled();
+  });
+
+  async function finishAuthorization(params) {
+    busy = true;
+    updateControls();
+    try {
+      const result = takeAuthorization(sessionStorage, params);
+      const access = await exchange(sessionStorage, result);
+      if (result.pending?.kind === "save-project") {
+        const project = getProject();
+        if (JSON.stringify(project) !== JSON.stringify(result.pending.project)) {
+          throw new Error("The local project changed during authorization. Save it again from the editor.");
+        }
+        await write(access, project, result.text);
+      } else {
+        await showRepositories(access);
+        if (result.pending) say("The earlier save was interrupted by an update. Open the project and save it again.");
+      }
+    } catch (error) {
+      if (error.reason === "conflict") {
+        conflictButton.hidden = false;
+        say("GitHub has newer changes. Your local draft is still in the editor.");
+      } else say(`GitHub error. ${error.message}`);
+    } finally {
+      busy = false;
+      updateControls();
     }
   }
 
-  // Returning with Back can restore the page from the browser's back-forward cache.
-  window.addEventListener("pageshow", ({ persisted }) => {
-    if (!persisted || !redirecting) return;
-    redirecting = false;
-    setBusy(false);
-    run(cancelled);
-  });
-  run(async () => {
-    const target = JSON.parse(sessionStorage.getItem(DESTINATION_KEY));
-    if (target) restoreTarget(target);
-    say(connectionStatus());
-    if (!location.hash.startsWith(CALLBACK_PREFIX)) {
-      cancelled();
-      return;
-    }
-    const params = new URLSearchParams(location.hash.slice(CALLBACK_PREFIX.length));
+  showProject(getProject());
+  updateControls();
+  if (location.hash.startsWith(callbackPrefix)) {
+    const params = new URLSearchParams(location.hash.slice(callbackPrefix.length));
     history.replaceState(history.state, "", location.pathname + location.search);
-    reveal();
-    let authorization;
-    try {
-      authorization = takeAuthorization(sessionStorage, params);
-      say(authorization.pending ? "saving to GitHub…" : "connecting to GitHub…");
-      await exchange(sessionStorage, authorization);
-    } catch (error) {
-      say(`error: ${error.message}${authorization?.pending ? " — pending commit dropped" : ""}`);
-      return;
-    }
-    if (authorization.pending?.kind === "commit") {
-      restoreTarget(authorization.pending);
-      await commit(authorization.pending, authorization.text, false);
-    } else {
-      say("connected");
-    }
-  });
+    say("Connecting to GitHub…");
+    finishAuthorization(params);
+  } else cancelled();
+  return { save };
 }

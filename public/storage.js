@@ -11,7 +11,7 @@
   const PREFS_KEY = "helium-studio:prefs";
   const LEGACY_KEY = "helium-studio:markdown"; // document and preferences together; only read
 
-  const DOC_FIELDS = ["name", "source", "template", "templateId", "styleValues"];
+  const DOC_FIELDS = ["name", "source", "template", "templateId", "styleValues", "githubProject"];
   const pick = (object, keys) => Object.fromEntries(keys.filter((k) => k in object).map((k) => [k, object[k]]));
 
   // `getStorage` may throw (storage disabled), as may every access
