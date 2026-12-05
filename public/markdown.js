@@ -569,12 +569,17 @@
   // The front matter as <header>: title (h1.title), subtitle, authors, date, then every other field
   // with a text value as <div class="field">, in the order written, and the abstract last. `lang` is
   // the language of the document (for hyphenation) and not shown.
-  function renderHeader(meta, env = {}) {
-    const parts = [];
-    const used = new Set(["title", "subtitle", "author", "authors", "date", "abstract", "lang"]);
+  function shownKeys(meta) {
+    const used = new Set(["title", "subtitle", "author", "authors", "date", "abstract", "lang", "template"]);
     if (Object.hasOwn(meta, "bibliography")) {
       for (const key of ["bibliography", "csl", "reference-section-title"]) used.add(key);
     }
+    return used;
+  }
+
+  function renderHeader(meta, env = {}) {
+    const parts = [];
+    const used = shownKeys(meta);
     if (scalar(meta.title) != null) parts.push(`<h1 class="title">${inlineLines(meta.title, env)}</h1>\n`);
     if (scalar(meta.subtitle) != null) parts.push(`<p class="subtitle">${inlineLines(meta.subtitle, env)}</p>\n`);
     if (meta.author != null || meta.authors != null) parts.push(renderAuthors(meta.author ?? meta.authors, env));
@@ -627,9 +632,58 @@
   // The HTML document of a { body_html, model }: the <header> made from the front matter (if any) and
   // <main> with the text, so that a style sheet can treat the title block on its own. The header is
   // rendered from the model alone, so it can refer to the text (e.g. "see @tbl-results").
+  const DEFAULT_SHELL = "$header()$<main>\n$body$</main>\n";
   function assemble({ body_html, model }) {
-    return `${renderHeader(model.meta, { knownIds: new Map(Object.entries(model.ids ?? {})) })}<main>\n${body_html}</main>\n`;
+    return `${headerHtml({ model })}<main>\n${body_html}</main>\n`;
   }
+
+  // The variables of a shell template (template.js) for a { body_html, model }. All text is HTML: strings are
+  // inline Markdown (so they are escaped), `abstract` is block Markdown, lists and maps keep their shape, and
+  // booleans stay booleans (`$if(toc)$`). Every field of the front matter is a variable by its own name, then
+  // these are set over them:
+  //   body        body_html
+  //   title, subtitle, date   inline HTML (with <br> between the lines)
+  //   pagetitle   the title as plain text, escaped, for <title>
+  //   author      a list of maps ({ name, affiliation, email, ... }), also for `authors` and for a bare name
+  //   abstract    block HTML
+  //   fields      [{ key, html }] for the other fields with a text value, in the order written
+  //   lang        the language code
+  function templateVariables({ body_html, model }) {
+    const env = { knownIds: new Map(Object.entries(model.ids ?? {})) };
+    const meta = model.meta ?? {};
+    const prepare = (value) => {
+      if (Array.isArray(value)) return value.map(prepare).filter((v) => v !== undefined);
+      if (typeof value === "boolean") return value;
+      if (value && typeof value === "object") {
+        return Object.fromEntries(Object.entries(value).filter(([k]) => /^[A-Za-z][\w-]*$/.test(k)).map(([k, v]) => [k, prepare(v)]).filter(([, v]) => v !== undefined));
+      }
+      return scalar(value) == null ? undefined : inlineLines(value, env);
+    };
+    const variables = {};
+    for (const [key, value] of Object.entries(meta)) {
+      const prepared = /^[A-Za-z][\w-]*$/.test(key) ? prepare(value) : undefined;
+      if (prepared !== undefined) variables[key] = prepared;
+    }
+    const authors = meta.author ?? meta.authors;
+    if (authors != null) {
+      variables.author = (Array.isArray(authors) ? authors : [authors])
+        .map((a) => (scalar(a) != null ? { name: prepare(a) } : prepare(a)))
+        .filter((a) => a && typeof a === "object" && !Array.isArray(a) && Object.keys(a).length);
+    }
+    if (scalar(meta.abstract) != null) variables.abstract = md.render(scalar(meta.abstract), { ...env });
+    const used = shownKeys(meta);
+    variables.fields = Object.entries(meta)
+      .filter(([key, value]) => !used.has(key) && /^[A-Za-z][\w-]*$/.test(key) && (Array.isArray(value) || scalar(value) != null))
+      .map(([key, value]) => ({ key, html: inlineLines(value, env) }))
+      .filter(({ html }) => html);
+    variables.pagetitle = scalar(meta.title) != null ? escapeHtml(plainText(scalar(meta.title))) : "";
+    variables.lang = typeof meta.lang === "string" ? meta.lang : "";
+    variables.body = body_html;
+    return variables;
+  }
+
+  // The default title block as HTML: what `$header()$` inserts.
+  const headerHtml = ({ model }) => renderHeader(model.meta, { knownIds: new Map(Object.entries(model.ids ?? {})) });
 
   // The document: { html, meta, errors }, the two steps above in one.
   function renderDocument(source, options = {}) {
@@ -760,5 +814,5 @@
     return result;
   }
 
-  return { render: (source) => md.render(source), renderBody, assemble, renderDocument, splitFrontMatter, plainText, headings, renderMath, webImages, rewriteImages };
+  return { render: (source) => md.render(source), renderBody, assemble, DEFAULT_SHELL, templateVariables, headerHtml, renderDocument, splitFrontMatter, plainText, headings, renderMath, webImages, rewriteImages };
 });

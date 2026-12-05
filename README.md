@@ -233,10 +233,10 @@ The goal for now is a complete prototype; performance work comes last.
    - [x] a test that the CLI and the pipeline give the same HTML for the corpus (`test/cli.test.js`)
 4. **Front matter and the shell**
    - [x] YAML 1.2 core schema (a date stays the text that was written), inline Markdown in strings (math in titles)
-   - [ ] every front matter field reaches the template
+   - [x] every front matter field reaches the template (`markdown.templateVariables`: HTML strings, lists and maps keep their shape, plus `fields`, `pagetitle`, `body`)
    - [x] the plain-text title for `<title>` (math as its TeX source); as the template variable `pagetitle` it comes with the template
    - [ ] workspace `helium.yaml` with defaults beneath the front matter
-   - [ ] the Pandoc template subset, the default header partial, `template:` in the front matter
+   - [x] the Pandoc template subset (`public/template.js`: variables, `if`/`elseif`/`else`, `for`/`sep`, partials, comments, `$$`), the built-in `header` partial, `template: assets/shell.html` in the front matter (a template that fails falls back to the default shell and reports why)
 5. **Resources**
    - [ ] the Files sidebar flags references that do not resolve (images, the bibliography, the style, the template)
    - [ ] `css:` entries in the front matter, loaded after the base style sheet in order

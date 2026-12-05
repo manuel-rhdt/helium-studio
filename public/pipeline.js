@@ -13,11 +13,11 @@
 // (citations.js), and the document and its style sheet (styles.js).
 (function (root, factory) {
   if (typeof module === "object" && module.exports) {
-    module.exports = factory(require("./markdown.js"), require("./citations.js"), require("./workspace-assets.js"), require("./styles.js"));
+    module.exports = factory(require("./markdown.js"), require("./citations.js"), require("./workspace-assets.js"), require("./styles.js"), require("./template.js"));
   } else {
-    root.HeliumPipeline = factory(root.HeliumMarkdown, root.HeliumCitations, root.HeliumAssets, root.HeliumStyles);
+    root.HeliumPipeline = factory(root.HeliumMarkdown, root.HeliumCitations, root.HeliumAssets, root.HeliumStyles, root.HeliumTemplate);
   }
-})(typeof self !== "undefined" ? self : this, function (markdown, citationsModule, assets, styles) {
+})(typeof self !== "undefined" ? self : this, function (markdown, citationsModule, assets, styles, templates) {
   "use strict";
 
   // the title of the PDF: the front matter's, else the first heading, else the project name
@@ -31,6 +31,40 @@
     const file = files.get(path);
     if (file) return new TextDecoder("utf-8", { fatal: true }).decode(assets.decode(file.contents));
   };
+
+  // The shell: the HTML around the text. `template: assets/shell.html` in the front matter names a template
+  // (template.js) that is given the variables of markdown.templateVariables; its partials are the other
+  // `.html` files of its folder, and `header` (the title block) is built in unless the folder has a
+  // `header.html`. Without `template`, or when it cannot be used (reported in `errors`), the default shell.
+  function shell(parts, meta, files, errors) {
+    if (meta.template == null) return markdown.assemble(parts);
+    const path = typeof meta.template === "string" ? meta.template.replace(/^\.\//, "") : "";
+    const read = textReader(files);
+    let text;
+    try {
+      text = assets.validPath(path) ? read(path) : undefined;
+    } catch {
+      errors.push(`template: ${path} is not valid UTF-8 text; using the default shell`);
+      return markdown.assemble(parts);
+    }
+    if (text === undefined) {
+      errors.push(`template: ${path || String(meta.template)} not found (a file under assets/); using the default shell`);
+      return markdown.assemble(parts);
+    }
+    const folder = path.slice(0, path.lastIndexOf("/") + 1);
+    const partial = (name) => {
+      const file = `${folder}${name}.html`;
+      const found = assets.validPath(file) ? read(file) : undefined;
+      if (found !== undefined) return { text: found, name: file };
+      if (name === "header") return { html: markdown.headerHtml(parts) };
+    };
+    try {
+      return templates.render(text, markdown.templateVariables(parts), { name: path, partial });
+    } catch (error) {
+      errors.push(`template: ${error.message}; using the default shell`);
+      return markdown.assemble(parts);
+    }
+  }
 
   // `options.stylesheetHref` links the style sheet instead of embedding it (the HTML export),
   // `options.sourceLines` marks the blocks with their source lines (the GPU preview), and
@@ -46,12 +80,15 @@
         frontMatter.errors.push(`citations: ${error.message}`);
       }
     }
-    const { html, meta, errors } = markdown.renderDocument(source, {
+    const parts = markdown.renderBody(source, {
       frontMatter,
       citations,
       sourceLines: Boolean(options.sourceLines),
       resolveImage: (src) => assets.imageUrl(src, files),
     });
+    const { meta } = parts.model;
+    const errors = [...parts.errors];
+    const html = shell(parts, meta, files, errors);
     const lang = typeof meta.lang === "string" && /^[A-Za-z]{2,3}(-[A-Za-z0-9]+)*$/.test(meta.lang) ? meta.lang : "en";
     const output = styles.documentParts(html, template, { ...styleValues }, documentTitle(meta, source, name), lang, options.stylesheetHref);
     return { ...output, errors };

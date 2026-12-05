@@ -1,0 +1,100 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { render, TemplateError } = require("../public/template.js");
+
+test("variables, dotted paths and braces", () => {
+  assert.equal(render("a $x$ ${y} $m.k$", { x: "1", y: 2, m: { k: "<b>" } }), "a 1 2 <b>");
+  assert.equal(render("[$nope$]", {}), "[]");
+});
+
+test("dollar escape and comments", () => {
+  assert.equal(render("cost $$5", {}), "cost $5");
+  assert.equal(render("a$-- hidden\nb", {}), "a\nb");
+  assert.equal(render("  $-- whole line\nb", {}), "b");
+});
+
+test("if, elseif, else", () => {
+  const t = "$if(a)$A$elseif(b)$B$else$C$endif$";
+  assert.equal(render(t, { a: "x" }), "A");
+  assert.equal(render(t, { b: "x" }), "B");
+  assert.equal(render(t, {}), "C");
+  assert.equal(render(t, { a: [], b: false }), "C");
+});
+
+test("for with separator, lists, single values and maps", () => {
+  assert.equal(render("$for(a)$$a$$sep$, $endfor$", { a: ["x", "y", "z"] }), "x, y, z");
+  assert.equal(render("$for(a)$$a$$endfor$", { a: "one" }), "one");
+  assert.equal(render("$for(p)$$p.n$/$it.n$;$endfor$", { p: [{ n: 1 }, { n: 2 }] }), "1/1;2/2;");
+  assert.equal(render("$for(a)$x$endfor$", {}), "");
+});
+
+test("control directives alone on a line take the line", () => {
+  const t = "<div>\n$if(a)$\n  <p>$a$</p>\n$endif$\n</div>\n";
+  assert.equal(render(t, { a: "hi" }), "<div>\n  <p>hi</p>\n</div>\n");
+  assert.equal(render(t, {}), "<div>\n</div>\n");
+});
+
+test("partials: templates share the variables, html is inserted as it is", () => {
+  const partial = (name) => (name === "p" ? { text: "[$x$]" } : name === "h" ? { html: "<i>$x$</i>" } : undefined);
+  assert.equal(render("$p()$ $h()$", { x: "1" }, { partial }), "[1] <i>$x$</i>");
+  assert.throws(() => render("$q()$", {}, { partial, name: "t.html" }), /t\.html, line 1: no partial `q\(\)`/);
+  assert.throws(() => render("$r()$", {}, { partial: () => ({ text: "$r()$" }) }), /includes itself/);
+});
+
+test("errors name the line", () => {
+  assert.throws(() => render("a\n$if(x)$\nb", {}, { name: "t.html" }), (e) => e instanceof TemplateError && /t\.html, line 2: `if` is never closed/.test(e.message));
+  assert.throws(() => render("$endif$", {}), /line 1: `endif` without/);
+  assert.throws(() => render("a\nb $ c", {}), /line 2: a `\$` that does not start/);
+  assert.throws(() => render("$x/uppercase$", {}), /unknown directive/);
+  assert.throws(() => render("$sep$", {}), /`sep` outside/);
+});
+
+test("prototype keys are not variables", () => {
+  assert.equal(render("$constructor$$toString.x$", {}), "");
+});
+
+const markdown = require("../public/markdown.js");
+const pipeline = require("../public/pipeline.js");
+
+const file = (text) => ({ contents: Buffer.from(text).toString("base64") });
+const run = (source, files = {}) =>
+  pipeline.build({ source, name: "t", template: "", styleValues: {}, files: new Map(Object.entries(files).map(([k, v]) => [k, file(v)])) });
+
+test("the default shell through the engine is assemble()", () => {
+  const parts = markdown.renderBody("---\ntitle: T\nauthor: [A, {name: B, affiliation: C}]\nabstract: Hello\nx: y\n---\n\nText $a$.\n");
+  const out = require("../public/template.js").render(markdown.DEFAULT_SHELL, markdown.templateVariables(parts), {
+    partial: (name) => (name === "header" ? { html: markdown.headerHtml(parts) } : undefined),
+  });
+  assert.equal(out, markdown.assemble(parts));
+});
+
+test("template variables are prepared HTML", () => {
+  const v = markdown.templateVariables(markdown.renderBody("---\ntitle: 'On $x<y$ & *more*'\nauthor: [A, {name: B, affiliation: C}]\ndraft: true\nnote: 'a <b>'\n---\nbody\n"));
+  assert.equal(v.pagetitle, "On x&lt;y &amp; more");
+  assert.match(v.title, /<em>more<\/em>/);
+  assert.deepEqual(v.author.map((a) => a.name), ["A", "B"]);
+  assert.equal(v.author[1].affiliation, "C");
+  assert.equal(v.draft, true);
+  assert.deepEqual(v.fields.map((f) => f.key), ["draft", "note"]);
+  assert.match(v.body, /<p>body<\/p>/);
+});
+
+test("template: in the front matter, with a partial next to it", async () => {
+  const files = {
+    "assets/shell.html": "<article class=\"$lang$\">\n$if(title)$\n<h1>$title$</h1>\n$endif$\n$for(author)$$author.name$$sep$ & $endfor$\n$footer()$\n$body$</article>\n",
+    "assets/footer.html": "<footer>$pagetitle$</footer>",
+  };
+  const { html, errors } = await run("---\ntemplate: assets/shell.html\ntitle: Hi\nauthor: [A, B]\nlang: de\n---\nText\n", files);
+  assert.deepEqual(errors, []);
+  assert.match(html, /<body>\n<article class="de">\n<h1>Hi<\/h1>\nA & B\n<footer>Hi<\/footer>\n<p>Text<\/p>\n<\/article>\n<\/body>/);
+});
+
+test("a template that cannot be used falls back to the default shell and says so", async () => {
+  let r = await run("---\ntemplate: assets/none.html\n---\nText\n");
+  assert.match(r.errors[0], /template: assets\/none\.html not found/);
+  assert.match(r.html, /<main>\n<p>Text<\/p>/);
+  r = await run("---\ntemplate: assets/s.html\n---\nText\n", { "assets/s.html": "a\n$if(x)$\n" });
+  assert.match(r.errors[0], /assets\/s\.html, line 2: `if` is never closed.*default shell/);
+  assert.match(r.html, /<main>/);
+  assert.doesNotMatch(r.html, /class="template"/);
+});
