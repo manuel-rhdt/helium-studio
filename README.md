@@ -25,6 +25,189 @@ The page turns the Markdown and the style settings into one HTML document and ha
 **HTML** switch above the editor shows that generated document (read-only). Raw HTML inside the Markdown
 passes through.
 
+## Proposed document pipeline
+
+The browser editor and a command-line tool build the same workspace with the same code. A workspace is a
+file tree with one entry document, initially `main.md`, alongside stylesheets, an HTML shell template, images
+and bibliography files. An existing workspace can use the built-in shell and `style.css` as defaults.
+
+The goal is to let an author express what a LaTeX author needs: equations, cross-references and citations,
+plus theorem-like environments, figures, tables and footnotes. The Markdown syntax is chosen for what the
+JavaScript tooling already supports well, and does not have to match Pandoc exactly.
+
+### Decisions
+
+- **One implementation, in JavaScript.** It runs in a worker in the browser and under Node in the CLI. A
+  second, native frontend is not planned: Temml (math) and citeproc-js (citations) exist only in JavaScript,
+  so a native Markdown stage could not produce identical HTML.
+- **The reader stays markdown-it**, behind the `{ body_html, model }` boundary below. The pipeline's own
+  features (numbering, cross-references, citations, label extraction) are all "collect in document order,
+  then patch", which a flat token stream with core rules and a shared `env` handles without a tree. Moving
+  to unified (mdast/hast) remains possible later without touching the other stages. The trigger is when two
+  or more built-in transforms need parent or sibling context that the token stream makes awkward. Nothing in
+  the current feature list does. A migration would also have to settle how to ship unified's ESM-only
+  packages on a site with no build step (a bundler, a vendored bundle, or an ESM CDN). The same applies to
+  the hast parser used by document transforms below.
+- **Pandoc is not a runtime dependency.** The author's offline Pandoc pipeline serves as a conformance
+  oracle: the test corpus is rendered with both, and differences in citation text, numbering and block
+  structure are reviewed. Running Pandoc as WebAssembly was not pursued, on size, per-render cost (not
+  measured) and source-position grounds.
+- **Out of scope here:** Lua filters, text-mode TeX macro expansion, and umbruch's layout features. Those
+  depend on the engine and not on the pipeline.
+
+### Authoring syntax
+
+- **Equations:** `$…$` and `$$…$$`, converted by Temml. A `\label{eq:gauss}` inside the math is removed before
+  conversion and becomes the equation's id; `\tag` overrides the number. Math macros (`\newcommand`) come from a
+  `macros` field in the front matter or a workspace file and are passed to Temml's macro option. To verify:
+  that Temml's macro support covers the commands authors use.
+- **Citations:** `[@doe2024, pp. 12–14; @roe2021]`, `@doe2024` and `[-@doe2024]`, as now. The bibliography is
+  a `.bib` (BibTeX) or CSL JSON file in the workspace, since LaTeX authors already have `.bib` files. The style
+  is a CSL file. To verify: the bundle cost of a BibTeX parser (for example citation-js).
+- **Cross-references:** ordinary links, `[](#eq-gauss)` or `[Theorem](#thm-main)`. If the link text is empty
+  it is filled with the generated label ("Equation 3", "Section 2.1"). The id's prefix (`eq-`, `sec-`,
+  `thm-`, `fig-`, `tbl-`, ...) selects the kind. Because citations and cross-references use different
+  syntax, no key can be ambiguous. A missing target is reported in the log and shown as `??`. The form
+  `@eq-gauss` could be added as sugar, at the cost of that ambiguity.
+- **Environments:** `::: {.theorem #thm-main title="Gauss"}` … `:::`, as now.
+
+### Stages
+
+```text
+Workspace files (main.md, .bib / CSL JSON, CSS, images, shell template)
+  |
+Markdown + YAML front matter
+  |  markdown-it (attributes, containers, footnotes, definition lists, math, citation rule)
+  +-> front matter -> normalize -> model
+  v
+block structure with source lines
+  |  structure pass: ids, labels, numbering, target index
+  |  citation pass: citeproc-js in document order
+  v
+{ body_html, model }
+  |  shell template renders <header> and <main>
+  v
+full HTML -----------------------> HTML export
+  |  umbruch with resolved styles and assets
+  v
+PDF or preview
+```
+
+1. **Normalize front matter.** Parse the YAML, merge workspace defaults beneath it, and prepare the template
+   variables (see "Front matter and templates"). The model holds document data and the template decides
+   how to present it. Fields that contain Markdown are rendered by the same pipeline before they reach the
+   template, and they take part in citation order, since the abstract precedes the body.
+2. **Structure pass.** Extract equation labels, assign ids, build the target index, and compute numbers.
+   These are core rules over the token stream. Figures and theorem blocks need no grouping, since the
+   container syntax already delimits them. Numbering lives in the pipeline, not in CSS counters, because HTML
+   export must show real text and, to my knowledge, no browser implements `target-counter()`. To verify.
+   Only page-dependent output (page numbers in a table of contents, running headers) is left to the layout
+   engine and exists only in the PDF. Source line ranges are preserved for diagnostics and scroll sync.
+3. **Citations.** Format citations and the bibliography with citeproc-js in document order. Order follows the
+   position of a reference, not the position of its footnote definition, because definitions may be placed at
+   the end. The HTML that citeproc produces is inserted into the token stream as inline HTML. Unknown keys
+   and missing files go to the log with a file and line.
+4. **Assemble.** Render the shell template with the body HTML and the prepared variables. The template
+   places the body and lays out its own title block. The template language is a subset of Pandoc's (see
+   below), which has no code execution and does no escaping of its own. Partials are read synchronously
+   from the preloaded workspace.
+5. **Resolve resources and render.** Resolve relative paths from the file that declares them: an image is
+   relative to its Markdown file, a CSS `url(...)` to its stylesheet. Load the base stylesheet first, then the
+   front-matter `css` entries in order, then the settings block. The current `render(html)` takes only `data:`
+   URIs, so the interim adapter embeds assets, cached by content hash, and maps CSS diagnostics back to
+   their files. The target is for umbruch's `render` to accept a virtual file map, which makes the render
+   input and the export bundle the same thing and removes the adapter. The Files sidebar shows the same
+   resolved paths the build uses and flags any reference that does not resolve (an image, a stylesheet, a
+   `url(...)`, the bibliography, the shell template), so the rule is visible in the editor. HTML export keeps
+   linked stylesheets and packages the referenced files in a bundle.
+
+### Front matter and templates
+
+**Front matter.** Parse it with a YAML 1.2 core-schema parser, so that `no` is not a boolean and dates stay
+as the strings the author wrote; check the chosen parser's defaults. Every field reaches the template, not
+only the normalized ones. String values are inline Markdown, so math in a title works
+(`title: On $\int e^{-x^2}\,dx$`); `|` block scalars and `abstract` are block Markdown. A workspace-level
+`helium.yaml` (name tentative) supplies defaults such as `bibliography`, `csl`, `css`, `lang` and `macros`,
+merged beneath the document's front matter, as with a Pandoc defaults file. YAML errors are reported with a
+file and line.
+
+**Template variables.** The variables are prepared as HTML: plain strings are HTML-escaped and Markdown
+fields are rendered. Lists and maps keep their structure, so `$for(author)$` and `$author.name$` work. As far
+as I know the template language cannot enumerate unknown keys, so the current behavior of turning any other
+field into `<div class="field">` is replaced by an explicit `fields` list of key and HTML pairs. To verify
+against the Pandoc manual. A field that is not prepared this way would be inserted unescaped, so the
+preparation step has tests.
+
+**Plain-text title.** A title can contain math or emphasis, but `<title>` needs plain text. Besides `title`
+(rendered HTML, for `<h1>`), the variables include `pagetitle`, the same text with markup removed (math as
+its TeX source), following Pandoc's variable of that name. It is HTML-escaped like any other string.
+
+**Default header partial.** The Studio provides a built-in partial that renders the default title block
+(title, subtitle, authors, date, abstract). A template includes it as is, or writes its own block from the
+variables. This keeps a small template short without limiting a template that wants a different layout.
+
+**Template language.** A subset of Pandoc's: `$var$`, dotted paths, `if`/`elseif`/`else`, `for` with a
+separator, partials, comments, the `$$` escape and a few pipes. Existing Pandoc HTML templates that stay
+within the subset work in both the Studio and the author's offline pipeline. Authors choose their
+template, and the language has no way to run code, so imported templates need no sandbox, unlike plugins.
+Implementation: check npm for a maintained JavaScript implementation. If there is none, write the subset;
+my estimate is a few hundred lines, to be checked against the manual. If that grows beyond the estimate,
+the fallback is LiquidJS. MiniJinja was proposed earlier to share a Rust engine with a native CLI, and with a
+single JavaScript implementation that reason is gone.
+
+### Execution and caching
+
+Run the whole pipeline in the worker, with a snapshot of the workspace as input, so typing is never
+blocked by Markdown, citation or template work. Cache each stage by a hash of its inputs, so a body edit does
+not reformat an unchanged bibliography.
+
+### Extensibility (later)
+
+A **template package** is a directory with a manifest that bundles the CSS and `@settings`, the shell
+template, optional plugins and an example. It replaces today's CSS-only templates, and the name avoids
+confusion with the HTML shell.
+
+There are three kinds of extension, and a tree is needed only for the second. **Syntax plugins** are
+markdown-it rules. **Document transforms** are JavaScript functions over a hast tree: `body_html` is parsed
+into hast, the transforms run in the order listed in the workspace, and the result is serialized again. hast
+is a documented, familiar model with `unist-util-visit`-style access, it works in the Node CLI where no DOM
+exists, and a Worker has no `DOMParser` either. The `data-src-line` attributes carry source positions
+through. Transforms run after the structure pass, so they can read the generated numbers. **Templates** are
+the shell. This keeps the Markdown reader unchanged even when plugins are accepted.
+
+User code from a shared project runs in a sandboxed iframe with an opaque origin (a Worker shares the
+page's origin and could read its storage), behind an explicit trust prompt. hast is plain JSON, so it
+should cross the iframe boundary over `postMessage` without custom serialization. That is untested. The
+plugin interface is designed after the boundary exists, not before.
+
+### Tests
+
+- A golden-file corpus: the regression document (figure reference, math, code fence, CSL and Markdown
+  footnotes), a long document, and the template examples.
+- The Pandoc oracle diff described above.
+- The browser and the CLI produce identical assembled HTML from the same workspace.
+- Latency, measured with `?latency` on the long document before and after each stage change.
+- A workspace acceptance test with two parts. The first exercises the file rules: an existing article
+  with a custom template, a print stylesheet and an image from a subfolder, exported to both HTML and PDF,
+  with a deliberately missing reference that must be flagged. The second exercises the risky stages: a
+  document with citations from a `.bib` file, labelled equations and cross-references, timed with
+  `?latency`, with the numbers and citation text compared against the Pandoc oracle.
+
+### Order of work
+
+1. Expose the `{ body_html, model }` boundary around the current renderer and add the corpus.
+2. Structure pass: label extraction, link-form cross-references, numbering in the pipeline, BibTeX input.
+3. Move the pipeline into the worker and add per-stage caching.
+4. Shell template and the normalized front-matter model.
+5. A virtual file map in umbruch's `render`.
+6. The Node CLI.
+7. Template packages, then plugins with the sandbox.
+
+### Backlog beyond the three core needs
+
+Appendix numbering, lists of figures and tables, subfigures and SI units. TikZ and pgfplots have no
+equivalent; figures come in as SVG or PNG.
+
 ## How umbruch runs
 
 `umbruch_wasm` (in the umbruch repository) wraps the layout engine and PDF writer: `render(html)` returns the PDF
