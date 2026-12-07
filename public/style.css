@@ -114,6 +114,17 @@ svg {
 }
 .toolbar-right { justify-content: flex-end; }
 
+.umbruch-version {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--toolbar-muted);
+  font-size: 12px;
+  text-decoration: none;
+}
+.umbruch-version:hover { text-decoration: underline; }
+
 .brand {
   display: flex;
   align-items: center;
@@ -614,7 +625,7 @@ svg {
 /* ---------- narrow screens: one pane at a time, the sidebar as a drawer ---------- */
 
 @media (max-width: 760px) {
-  .brand-name, .pane-hint, #reset-doc, .zoom .icon-btn { display: none; }
+  .brand-name, .pane-hint, .umbruch-version, #reset-doc, .zoom .icon-btn { display: none; }
   .toolbar { gap: 6px; }
   .toolbar-left, .toolbar-right { flex: none; }
   .project-name { flex: 1 1 0; min-width: 0; }

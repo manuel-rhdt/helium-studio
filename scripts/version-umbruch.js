@@ -7,7 +7,7 @@ const path = require("node:path");
 function version(publicDir) {
   const from = path.join(publicDir, "umbruch");
   const hash = crypto.createHash("sha256");
-  for (const name of ["umbruch_wasm.js", "umbruch_wasm_bg.wasm"]) hash.update(fs.readFileSync(path.join(from, name)));
+  for (const name of ["umbruch_wasm.js", "umbruch_wasm_bg.wasm", "version.json"]) hash.update(fs.readFileSync(path.join(from, name)));
   const dir = `v/umbruch-${hash.digest("hex").slice(0, 16)}`;
   for (const file of ["app.js", "compare.js"]) {
     const at = path.join(publicDir, file);

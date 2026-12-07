@@ -264,6 +264,9 @@ document out on the main thread, so typing stalls while a long document is laid 
 release, run `UMBRUCH_VERSION=v0.5.4 scripts/fetch-umbruch.sh`. To try a build from a checkout of umbruch, run
 `umbruch_wasm/build.sh` there and then `UMBRUCH_PKG=/path/to/umbruch/umbruch_wasm/pkg scripts/fetch-umbruch.sh`.
 
+The toolbar shows which umbruch the page runs (not on narrow screens): the release, or for a build from a checkout
+what `git describe` says, such as `v0.8.2+3 (1a2b3c4)`. The script writes this to `public/umbruch/version.json`.
+
 ## The preview
 
 The pages are painted with Vello GPU through WebGL2 straight from umbruch's layout, with no PDF in between

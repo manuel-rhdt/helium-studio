@@ -1574,6 +1574,18 @@
 
   // ---------- start ----------
 
+  // written by scripts/fetch-umbruch.sh next to the renderer; without it nothing is shown
+  fetch("./umbruch/version.json")
+    .then((response) => (response.ok ? response.json() : null))
+    .then((info) => {
+      if (!info) return;
+      const link = $("umbruch-version");
+      link.textContent = `umbruch ${info.label}`;
+      link.href = info.url;
+      link.hidden = false;
+    })
+    .catch(() => {});
+
   buildStylePanel();
   setSideTab(state.sideTab);
   updateOutline();

@@ -12,6 +12,11 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$ROOT/public/umbruch"
 REPO="manuel-rhdt/umbruch"
 
+# version.json is what the page shows: which umbruch it runs, and where to read about it
+write_version() { # label, path under the repository's page on GitHub
+  printf '{"label":"%s","url":"https://github.com/%s%s"}\n' "$1" "$REPO" "$2" > "$OUT/version.json"
+}
+
 if [[ -n "${UMBRUCH_PKG:-}" ]]; then
   [[ -f "$UMBRUCH_PKG/umbruch_wasm_bg.wasm" ]] || { echo "no umbruch_wasm_bg.wasm in $UMBRUCH_PKG (run umbruch_wasm/build.sh)" >&2; exit 1; }
   rm -rf "$OUT"
@@ -19,6 +24,17 @@ if [[ -n "${UMBRUCH_PKG:-}" ]]; then
   cp "$UMBRUCH_PKG"/umbruch_wasm.js "$UMBRUCH_PKG"/umbruch_wasm.d.ts "$UMBRUCH_PKG"/umbruch_wasm_bg.wasm "$OUT/"
   # the first word is what the deploy workflow reports as the umbruch version
   echo "${UMBRUCH_LABEL:-local} build $UMBRUCH_PKG" > "$OUT/.version"
+  # a pkg/ inside a checkout of umbruch is described by git: v0.8.2, v0.8.2+3 (1a2b3c4) after a
+  # release, or only the commit when the checkout has no tags
+  if commit="$(git -C "$UMBRUCH_PKG" rev-parse HEAD 2>/dev/null)"; then
+    label="$(git -C "$UMBRUCH_PKG" describe --tags --match 'v*' --always --abbrev=7)"
+    if [[ "$label" =~ ^(.+)-([0-9]+)-g([0-9a-f]+)$ ]]; then
+      label="${BASH_REMATCH[1]}+${BASH_REMATCH[2]} (${BASH_REMATCH[3]})"
+    fi
+    write_version "$label" "/commit/$commit"
+  else
+    write_version "local build" ""
+  fi
   echo "umbruch from $UMBRUCH_PKG installed in $OUT ($(du -h "$OUT/umbruch_wasm_bg.wasm" | cut -f1))"
   exit 0
 fi
@@ -53,7 +69,7 @@ if [[ ! "$SHA256" =~ ^[0-9a-f]{64}$ ]]; then
   exit 1
 fi
 
-if [[ -f "$OUT/umbruch_wasm_bg.wasm" && "$(cat "$OUT/.version" 2>/dev/null)" == "$VERSION $SHA256" ]]; then
+if [[ -f "$OUT/umbruch_wasm_bg.wasm" && -f "$OUT/version.json" && "$(cat "$OUT/.version" 2>/dev/null)" == "$VERSION $SHA256" ]]; then
   echo "umbruch $VERSION is already in $OUT"
   exit 0
 fi
@@ -81,4 +97,5 @@ rm -rf "$OUT"
 mkdir -p "$OUT"
 cp "$work/$NAME"/umbruch_wasm.js "$work/$NAME"/umbruch_wasm.d.ts "$work/$NAME"/umbruch_wasm_bg.wasm "$work/$NAME"/LICENSE* "$OUT/"
 echo "$VERSION $SHA256" > "$OUT/.version"
+write_version "$VERSION" "/releases/tag/$VERSION"
 echo "umbruch $VERSION installed in $OUT ($(du -h "$OUT/umbruch_wasm_bg.wasm" | cut -f1))"
