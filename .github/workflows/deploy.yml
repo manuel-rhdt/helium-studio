@@ -100,6 +100,9 @@ jobs:
           repository: manuel-rhdt/umbruch
           ref: ${{ steps.umbruch.outputs.sha }}
           path: umbruch-src
+          # the history and tags, without old file contents: the page shows `git describe` of the build
+          fetch-depth: 0
+          filter: blob:none
 
       - name: Install the Rust toolchain
         if: steps.deploy.outputs.run == 'true'
