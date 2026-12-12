@@ -706,6 +706,11 @@ svg {
 }
 .source-switch button.active { background: var(--green); color: #fff; font-weight: 700; }
 .editor-host .CodeMirror-readonly .CodeMirror-code { opacity: 0.85; }
+@media (max-width: 760px) {
+  #source-tab { display: none; }
+  .source-switch { margin-left: 0; }
+  .source-switch button { padding-inline: 6px; font-size: 12px; }
+}
 
 /* the textarea of touch screens (plain-editor.js) and the hidden copy of its text that measures the lines */
 .plain-editor, .plain-editor-mirror {

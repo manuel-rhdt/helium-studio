@@ -29,6 +29,16 @@ Substitute $y = \sqrt{a}\,x$ in @eq-gauss.
 
 @thm-scaled is the reason the normal distribution is normalised as it is; see @sec-intro.
 
+## HTML and print CSS
+
+Raw HTML works alongside Markdown:
+
+<p class="print-example" style="border-left: 2pt solid #4d7451; padding-left: 1em">
+  This paragraph is written in HTML. Its border and padding come from CSS.
+</p>
+
+Switch to **CSS** and change the `@page` margins to see how the text fits on each page.
+
 ## Things to try
 
 ::: tip
@@ -39,7 +49,7 @@ abstract. Templates place them (the Report template makes a title page of them).
 - Number an equation with `$$ ... $$ {#eq-name}` and refer to it as `@eq-name`.
 - Write theorems, lemmas, definitions and proofs as `::: theorem` blocks.
 - Mark text as [small caps]{.smallcaps} or [highlighted]{.mark}.
-- Switch the editor to **HTML** to see the generated document, or to **CSS** to edit the style.
+- Switch the editor to **Generated HTML** to see the read-only output, or to **CSS** to edit the style.
 - Add code:
 
 ```python

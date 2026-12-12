@@ -21,6 +21,12 @@ integrals in analysis, probability and mathematical physics.<span class="footnot
 <p><span class="head"></span>Substitute <math display="inline"><mrow><mi>y</mi><mo>=</mo><msqrt><mrow><mi>a</mi><mspace width="0pt" height="0.5em"></mspace></mrow></msqrt><mspace width="0.1667em"></mspace><mi>x</mi></mrow></math> in <a class="xref xref-eq" href="#eq-gauss"><span class="xref-id">eq-gauss</span></a>.</p>
 </div>
 <p><a class="xref xref-thm" href="#thm-scaled"><span class="xref-id">thm-scaled</span></a> is the reason the normal distribution is normalised as it is; see <a class="xref xref-sec xref-level-2" href="#sec-intro"><span class="xref-id">sec-intro</span></a>.</p>
+<h2>HTML and print CSS</h2>
+<p>Raw HTML works alongside Markdown:</p>
+<p class="print-example" style="border-left: 2pt solid #4d7451; padding-left: 1em">
+  This paragraph is written in HTML. Its border and padding come from CSS.
+</p>
+<p>Switch to <strong>CSS</strong> and change the <code>@page</code> margins to see how the text fits on each page.</p>
 <h2>Things to try</h2>
 <div class="tip">
 <p><span class="head"></span>The lines between <code>---</code> at the top are the <em>front matter</em>: the title, the authors, the date and the
@@ -30,7 +36,7 @@ abstract. Templates place them (the Report template makes a title page of them).
 <li>Number an equation with <code>$$ ... $$ {#eq-name}</code> and refer to it as <code>@eq-name</code>.</li>
 <li>Write theorems, lemmas, definitions and proofs as <code>::: theorem</code> blocks.</li>
 <li>Mark text as <span class="smallcaps">small caps</span> or <span class="mark">highlighted</span>.</li>
-<li>Switch the editor to <strong>HTML</strong> to see the generated document, or to <strong>CSS</strong> to edit the style.</li>
+<li>Switch the editor to <strong>Generated HTML</strong> to see the read-only output, or to <strong>CSS</strong> to edit the style.</li>
 <li>Add code:</li>
 </ul>
 <div class="codeblock language-python"><div><span class="syntax-keyword">def</span> <span class="syntax-def">gaussian</span>(<span class="syntax-variable">x</span>):</div><div>&#160;&#160;&#160;&#160;<span class="syntax-keyword">return</span> <span class="syntax-variable">math</span>.<span class="syntax-property">exp</span>(<span class="syntax-operator">-</span><span class="syntax-variable">x</span> <span class="syntax-operator">*</span><span class="syntax-operator">*</span> <span class="syntax-number">2</span>)</div></div>

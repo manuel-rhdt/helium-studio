@@ -224,7 +224,7 @@
     const isHtml = view === "html";
     $("source-tab").textContent = { markdown: "main.md", css: "style.css", html: "document.html" }[view];
     $("source-hint").textContent = isHtml
-      ? "Export the HTML and its stylesheet from the sidebar"
+      ? "Read-only · export HTML and CSS from the sidebar"
       : view === "css"
         ? "@settings comments define the Style sidebar"
         : state.githubProject ? "Ctrl/⌘ + S to save" : "";
