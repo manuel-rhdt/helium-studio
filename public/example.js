@@ -40,7 +40,7 @@ Raw HTML works alongside Markdown:
   This paragraph is written in HTML. Its border and padding come from CSS.
 </p>
 
-Switch to **CSS** and change the ${BT}@page${BT} margins to see how the text fits on each page.
+Change the page margins in the **Style** panel to see how the text fits on each page.
 
 ## Things to try
 
@@ -52,7 +52,7 @@ abstract. Templates place them (the Report template makes a title page of them).
 - Number an equation with ${BT}$$ ... $$ {#eq-name}${BT} and refer to it as ${BT}@eq-name${BT}.
 - Write theorems, lemmas, definitions and proofs as ${BT}::: theorem${BT} blocks.
 - Mark text as [small caps]{.smallcaps} or [highlighted]{.mark}.
-- Switch the editor to **Generated HTML** to see the read-only output, or to **CSS** to edit the style.
+- Switch to **Generated HTML** to see the read-only output, or **Custom CSS** to add your own styles.
 - Add code:
 
 ${FENCE}python

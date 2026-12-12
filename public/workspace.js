@@ -8,7 +8,10 @@
   const FORMAT = "helium-studio-workspace";
   const isObject = (v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
 
-  const settings = (doc) => ({ name: doc.name, templateId: doc.templateId, styleValues: doc.styleValues });
+  const settings = (doc) => ({ name: doc.name, templateId: doc.templateId, styleValues: doc.styleValues,
+    ...(typeof doc.markdownPreprocessing === "boolean" && { markdownPreprocessing: doc.markdownPreprocessing }),
+    ...(typeof doc.completeHtml === "boolean" && { completeHtml: doc.completeHtml }),
+    ...(typeof doc.customCss === "string" && { customCss: doc.customCss }) });
 
   function serialize(doc, assets) {
     const attached = assets?.map(({ path, contents }) => ({ path, contents }))
@@ -27,11 +30,13 @@
   });
 
   // The changes to the document that importing the files makes; throws on a file that cannot be read.
-  function parse(list) {
+  function parse(list, { cssAsCustom = false } = {}) {
     const changes = {};
+    // Older exports offered style.css and settings.json as separate workspace files.
+    const legacyStyle = cssAsCustom && list.some(({ name }) => /^settings\.json$/i.test(name));
     for (const { name, text } of list) {
       if (/\.(md|markdown|qmd|txt)$/i.test(name)) changes.source = text;
-      else if (/\.css$/i.test(name)) changes.template = text;
+      else if (/\.css$/i.test(name)) changes[cssAsCustom && !(legacyStyle && /^style\.css$/i.test(name)) ? "customCss" : "template"] = text;
       else if (/\.json$/i.test(name)) {
         let data;
         try {
@@ -44,6 +49,9 @@
         }
         for (const key of ["name", "templateId", "source", "template"]) if (typeof data[key] === "string") changes[key] = data[key];
         if (isObject(data.styleValues)) changes.styleValues = data.styleValues;
+        if (typeof data.markdownPreprocessing === "boolean") changes.markdownPreprocessing = data.markdownPreprocessing;
+        if (typeof data.completeHtml === "boolean") changes.completeHtml = data.completeHtml;
+        if (typeof data.customCss === "string") changes.customCss = data.customCss;
         if (data.format === FORMAT && data.assets !== undefined) {
           if (!Array.isArray(data.assets) || data.assets.some((file) =>
             !isObject(file) || typeof file.path !== "string" || typeof file.contents !== "string")) {

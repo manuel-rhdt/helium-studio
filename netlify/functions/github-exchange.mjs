@@ -2,7 +2,12 @@ function reply(body, status = 200) {
   return Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 }
 
-export default async function exchange(request) {
+// GitHub integration is paused for the public release.
+export default async function disabled() {
+  return reply({ error: "GitHub integration is unavailable" }, 503);
+}
+
+export async function exchange(request) {
   if (request.method !== "POST") return reply({ error: "POST required" }, 405);
 
   const { GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, GITHUB_CALLBACK_URL } = process.env;

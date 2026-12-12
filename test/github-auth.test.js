@@ -81,7 +81,7 @@ test("reconnecting preserves the selected project, its expected head and all thr
 });
 
 test("the server exchanges only from the configured origin and returns only the expiring user token", async (t) => {
-  const { default: handler } = await server;
+  const { exchange: handler } = await server;
   const configuration = {
     GITHUB_CLIENT_ID: clientId,
     GITHUB_CLIENT_SECRET: "CLIENT_SECRET_PLACEHOLDER",

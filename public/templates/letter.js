@@ -63,7 +63,36 @@ settings:
   - id: accent
     title: Name color
     type: variable-color
-    default: '#1f3a5f'
+    default: '#262626'
+  - id: letter-line-height
+    title: Line height
+    type: variable-number
+    default: 1.4
+    min: 1
+    max: 2
+    step: 0.05
+  - id: letter-paragraph-spacing
+    title: Paragraph spacing
+    type: variable-number
+    default: 1
+    min: 0
+    max: 2
+    step: 0.1
+    format: em
+  - id: signature-space
+    title: Signature space (last paragraph)
+    type: variable-number
+    default: 12
+    min: 0
+    max: 30
+    format: mm
+  - id: letter-page-number
+    title: Page numbers after first page
+    type: variable-select
+    default: counter(page) " / " counter(pages)
+    options:
+      - { label: Page / total, value: 'counter(page) " / " counter(pages)' }
+      - { label: None, value: none }
   - id: align
     title: Alignment
     type: variable-select
@@ -83,7 +112,7 @@ settings:
    20 mm from the left and is 85 mm × 45 mm, its first 5 mm for the return address. */
 @page {
   margin: 20mm 20mm 20mm 25mm;
-  @bottom-right { content: counter(page) " / " counter(pages); font-family: var(--font); font-size: 8pt; color: #777777; }
+  @bottom-right { content: var(--letter-page-number); font-family: var(--font); font-size: 8pt; color: #777777; }
 }
 @page :first { @bottom-right { content: none; } }
 
@@ -91,7 +120,7 @@ body {
   margin: 0;
   font-family: var(--font);
   font-size: var(--size);
-  line-height: 1.4;
+  line-height: var(--letter-line-height);
   color: #111111;
 }
 
@@ -153,14 +182,14 @@ header .subject { order: 3; margin: 8.46mm 0 0 0; font-weight: bold; }
 header > * { order: 4; }
 main { margin-top: 8.46mm; }
 
-p { margin: 0 0 1em 0; text-align: var(--align); }
+p { margin: 0 0 var(--letter-paragraph-spacing) 0; text-align: var(--align); }
 strong, b { font-weight: bold; }
 em, i { font-style: italic; }
 a { color: inherit; text-decoration: none; }
 ul, ol { margin: 0 0 1em 0; }
 
 /* the name under the closing: room for the signature */
-main > p:last-child { margin-top: 12mm; }
+main > p:last-child { margin-top: var(--signature-space); }
 
 /* fold marks at 105 mm and 210 mm, the punch mark at 148.5 mm from the top (on the first page) */
 body.fold-marks::after {

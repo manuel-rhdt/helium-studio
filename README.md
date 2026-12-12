@@ -25,8 +25,15 @@ By default, no document leaves the machine.
   or a build of your own (`UMBRUCH_PKG`). The deploy workflow builds umbruch itself, see below
 
 The page turns the Markdown and the style settings into one HTML document and hands it to umbruch. The
-**HTML** switch above the editor shows that generated document (read-only). Raw HTML inside the Markdown
-passes through.
+**Generated HTML** switch above the editor shows that generated document (read-only). Raw HTML inside the
+Markdown passes through.
+
+The **Markdown preprocessing** checkbox in the Style sidebar can be turned off at any time. An HTML fragment
+is then placed in the selected template. The template supplies the sidebar's initial style settings; **Add
+style** creates controls for another style. Write extra rules by hand in **Custom CSS**, applied after the
+template's styles. Importing a CSS file fills the Custom CSS editor. Select
+**Complete HTML document** to send the source directly to Umbruch, including its own CSS. The choices and
+source are saved with the project.
 
 ## Proposed document pipeline
 
@@ -657,7 +664,7 @@ already uses it (the built-in `note`, `theorem`, ...) the class gets a `-style` 
 one to use. The properties of a style are `em`-sized, so it follows the document's size.
 
 A style is a `use: text-style` block marked `custom: true` that is appended to the style sheet
-(`public/custom-styles.js`; see the CSS view), with `only:` the list of its properties. That is also how a
+(`public/custom-styles.js`), with `only:` the list of its properties. That is also how a
 template declares an environment of its own: write the block by hand without `custom: true`, and the sidebar
 shows its controls but never rewrites it. Styles live in the style sheet, so choosing another template
 replaces them (after a confirmation, as for any edit of the style sheet).

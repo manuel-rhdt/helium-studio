@@ -6,7 +6,8 @@
   <title>Umbruch Studio</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='14' fill='%23138a07'/><text x='16' y='22' font-family='sans-serif' font-weight='700' font-size='16' text-anchor='middle' fill='white'>U</text></svg>">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css">
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700&family=DM+Mono:wght@400;500&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Geist+Mono:wght@400;500;700&family=Lato:wght@400;700&family=Recursive:MONO,wght@1,400;1,700&display=swap">
+  <link rel="stylesheet" href="https://lisnoti.com/lisnoti-code.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -48,15 +49,34 @@
         <button data-side-tab="files" role="tab">Files</button>
       </div>
       <div class="side-body" id="style-panel">
+        <label class="control">
+          <span>Editor font</span>
+          <span class="field"><select id="editor-font">
+            <option value="geist">Geist Mono</option>
+            <option value="recursive">Recursive Mono</option>
+            <option value="lisnoti">Lisnoti Code</option>
+          </select></span>
+        </label>
+        <label class="control">
+          <span>Markdown preprocessing</span>
+          <span class="field"><input id="markdown-preprocessing" type="checkbox" checked></span>
+        </label>
+        <label class="control">
+          <span>Complete HTML document</span>
+          <span class="field"><input id="complete-html" type="checkbox"></span>
+        </label>
+        <p class="side-note" id="input-description">Content is placed in the selected template.</p>
+        <fieldset id="template-controls" class="template-controls">
         <label class="control template-picker">
           <span>Template</span>
           <span class="field"><select id="template-select"></select></span>
         </label>
-        <p class="side-note">Settings of the style sheet (CSS view above the editor).</p>
+        <p class="side-note">The template provides the settings below. Add your own styles here, or write additional rules in Custom CSS above the editor.</p>
         <div id="style-controls"></div>
         <div class="reset-row">
-          <button class="reset-btn" id="reset-style">Reset values</button>
+          <button class="reset-btn" id="reset-style" title="Reset sidebar settings; custom CSS is unchanged">Reset values</button>
         </div>
+        </fieldset>
       </div>
       <div class="side-body" id="outline-panel" hidden>
         <ul class="outline" id="outline"></ul>
@@ -79,7 +99,7 @@
           <option value="">Export…</option>
           <option value="workspace.json">Everything (.json)</option>
           <option value="main.md">main.md</option>
-          <option value="style.css">style.css</option>
+          <option value="custom.css">Custom CSS (.css)</option>
           <option value="settings.json">settings.json</option>
           <option value="document.html">HTML (.html)</option>
           <option value="document.css">HTML stylesheet (.css)</option>
@@ -93,8 +113,8 @@
       <div class="pane-header">
         <span class="tab active" id="source-tab">main.md</span>
         <div class="source-switch" role="group" aria-label="Source view">
-          <button data-source="markdown" class="active" title="Edit Markdown and raw HTML">Markdown + HTML</button>
-          <button data-source="css" title="Edit the style sheet and its settings">CSS</button>
+          <button data-source="markdown" class="active" title="Edit document content">Content</button>
+          <button data-source="custom-css" title="Write CSS applied after the template styles">Custom CSS</button>
           <button data-source="html" title="View the generated HTML (read-only)">Generated HTML</button>
         </div>
         <span class="pane-hint" id="source-hint"></span>
@@ -141,7 +161,6 @@
         </div>
       </div>
       <div class="pdf-body">
-        <div class="gpu-badge" id="gpu-badge">GPU preview, not the PDF</div>
         <div class="pdf-viewer" id="pdf-viewer">
           <div class="pdf-empty" id="pdf-empty">
             <p>Loading the typesetter and rendering your document…</p>
@@ -171,6 +190,8 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/css/css.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/htmlmixed/htmlmixed.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/markdown/markdown.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/yaml/yaml.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/mode/overlay.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/python/python.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/shell/shell.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/clike/clike.min.js"></script>

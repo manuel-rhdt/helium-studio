@@ -72,11 +72,14 @@
 
   const url = (entry, key) => `${BASE}${entry.dir}/${entry.prefix}-${FACES[key].name}.ttf`;
 
-  // The families of the list that the CSS names in quotes.
+  // The families of the list that the CSS names in quotes. Consume comments and whole quoted
+  // strings (including empty strings) so their quotes cannot be mistaken for the start of a name.
   function familiesIn(css) {
     const found = [];
-    for (const m of css.matchAll(/"([^"\\]+)"/g)) {
-      const entry = byName.get(m[1]);
+    for (const m of css.matchAll(/\/\*[\s\S]*?\*\/|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'/g)) {
+      const token = m[0];
+      if (token.startsWith("/*")) continue;
+      const entry = byName.get(token.slice(1, -1));
       if (entry && !found.includes(entry)) found.push(entry);
     }
     return found;

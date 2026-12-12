@@ -9,6 +9,14 @@
 name: Page
 id: page
 settings:
+  - id: document-page-size
+    title: Page size
+    type: variable-select
+    default: A4
+    options:
+      - { label: A4, value: A4 }
+      - { label: US Letter, value: letter }
+      - { label: A5, value: A5 }
   - id: page-margin-top
     title: Top margin
     type: variable-number
@@ -73,6 +81,14 @@ settings:
     min: 0
     max: 4
     step: 0.05
+    format: em
+  - id: paragraph-indent
+    title: Indent consecutive paragraphs
+    type: variable-number
+    default: 0
+    min: 0
+    max: 4
+    step: 0.1
     format: em
   - id: link-color
     title: Link color
@@ -177,6 +193,7 @@ units: { size: em }
 /* umbruch does not resolve var() in @page rules; Umbruch Studio fills in the values of the settings
    there before rendering. */
 @page {
+  size: var(--document-page-size);
   margin: var(--page-margin-top) var(--page-margin-right) var(--page-margin-bottom) var(--page-margin-left);
 }
 
@@ -194,6 +211,7 @@ body {
 /* the fonts, sizes, colours, ... of body, headings, code, quotes and environments are the settings above:
    a "use: text-style" block adds a rule with them after this style sheet */
 p { margin-top: 0; margin-bottom: var(--paragraph-gap); }
+p + p { text-indent: var(--paragraph-indent); }
 strong, b { font-weight: bold; }
 em, i { font-style: italic; }
 
@@ -234,7 +252,7 @@ math[display="block"] { margin-top: var(--paragraph-gap); margin-bottom: var(--p
 
 /* the front matter: title, subtitle, authors, date, abstract */
 header { margin-bottom: 1.5em; }
-header .title { margin-top: 0; }
+header .title { margin: 0 0 0.25em 0; line-height: 1.1; }
 header .subtitle { margin: 0 0 0.6em 0; font-size: calc(var(--body-size, 12pt) * 1.2); }
 header .author { margin: 0 1.2em 0 0; }
 header .date { margin: 0.3em 0 0 0; color: #555555; }
