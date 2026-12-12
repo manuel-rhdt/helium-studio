@@ -6,7 +6,7 @@ title: A Short Note on the Gaussian Integral
 author: Your Name
 date: 28 November 2026
 abstract: |
-  This document is written in Markdown with TeX math and typeset by *Helium*, an HTML and CSS
+  This document is written in Markdown with TeX math and typeset by *Umbruch*, an HTML and CSS
   layout engine written in Rust. Edit the text on the left, change the look in the **Style**
   panel, or pick another template there.
 ---
@@ -50,7 +50,7 @@ def gaussian(x):
     return math.exp(-x ** 2)
 ${FENCE}
 
-Visit [the Helium repository](https://github.com/manuel-rhdt/helium) for more.
+Visit [the Umbruch repository](https://github.com/manuel-rhdt/umbruch) for more.
 
 [^history]: It is named after Gauss, though Laplace computed it first.
 `;

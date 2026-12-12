@@ -108,7 +108,7 @@ export async function saveProject({ target, head, assets: managed = [] }, token,
   const saved = assets.map(({ path, sha }) => ({ path, sha }));
   if (!additions.length && !deletions.length) return { head: latest.head, assets: saved };
   const commit = await commitFiles({
-    ...target, token, head: latest.head, files: additions, deletions, message: "Save Helium Studio workspace",
+    ...target, token, head: latest.head, files: additions, deletions, message: "Save Umbruch Studio workspace",
   });
   return { head: commit.sha, commit, assets: saved };
 }
