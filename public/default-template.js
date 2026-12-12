@@ -174,7 +174,7 @@ except: [space-before, space-after, indent, align]
 units: { size: em }
 */
 
-/* umbruch does not resolve var() in @page rules; Helium Studio fills in the values of the settings
+/* umbruch does not resolve var() in @page rules; Umbruch Studio fills in the values of the settings
    there before rendering. */
 @page {
   margin: var(--page-margin-top) var(--page-margin-right) var(--page-margin-bottom) var(--page-margin-left);

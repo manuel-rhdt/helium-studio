@@ -40,7 +40,7 @@
           throw new Error(`${name} is not valid JSON`);
         }
         if (!isObject(data) || !(data.format === FORMAT || isObject(data.styleValues))) {
-          throw new Error(`${name} is not a Helium Studio workspace or settings file`);
+          throw new Error(`${name} is not a Umbruch Studio workspace or settings file`);
         }
         for (const key of ["name", "templateId", "source", "template"]) if (typeof data[key] === "string") changes[key] = data[key];
         if (isObject(data.styleValues)) changes.styleValues = data.styleValues;

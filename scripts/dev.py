@@ -27,7 +27,7 @@ class Handler(SimpleHTTPRequestHandler):
 if __name__ == "__main__":
     if not (ROOT / "public" / "umbruch" / "umbruch_wasm_bg.wasm").exists():
         sys.exit("public/umbruch is missing; run scripts/fetch-umbruch.sh first")
-    print(f"Helium Studio on http://localhost:{PORT}")
+    print(f"Umbruch Studio on http://localhost:{PORT}")
     try:
         ThreadingHTTPServer(("127.0.0.1", PORT), partial(Handler, directory=str(ROOT / "public"))).serve_forever()
     except KeyboardInterrupt:

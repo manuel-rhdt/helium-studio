@@ -1,7 +1,7 @@
-# Helium Studio
+# Umbruch Studio
 
 An Overleaf-style editor: write Markdown with TeX math on the left, get a PDF on the right.
-[umbruch](https://github.com/manuel-rhdt/umbruch) (Helium) runs in the browser as WebAssembly to make the PDF.
+[Umbruch](https://github.com/manuel-rhdt/umbruch) runs in the browser as WebAssembly to make the PDF.
 By default, no document leaves the machine.
 
 - `public/` – the static site, no build step:
@@ -328,7 +328,7 @@ as links and can be downloaded from the Files tab.
 
 Choose **Download web images** to save external Markdown images under `assets/` and update their
 references in the editor. It supports PNG, JPEG, and SVG images from hosts that allow the browser
-to read them. Helium Studio leaves the original references in place for failed downloads.
+to read them. Umbruch Studio leaves the original references in place for failed downloads.
 
 Workspace files are cached in the browser alongside the local draft. **Export → Everything** includes
 them in the JSON backup. In a linked GitHub project, **Save** commits the files as ordinary binaries
@@ -349,7 +349,7 @@ the log and listed in the Files panel under "Referenced by the document but not 
   `$header()$<main>\n$body$</main>\n`.
 - The variables are HTML: strings are inline Markdown (so math works in a title), `abstract` is block Markdown,
   lists and maps keep their shape. Every field of the front matter is a variable under its own name, and these
-  are set by Helium: `body`, `pagetitle` (the title as plain text, escaped), `author` (always a list of maps),
+  are set by Umbruch Studio: `body`, `pagetitle` (the title as plain text, escaped), `author` (always a list of maps),
   `fields` (a list of `{key, html}` for the fields the default title block shows beneath the date), `lang`.
   The template inserts values as they are and does no escaping of its own.
 - `defaults: assets/defaults.yaml` (or a list of files, the first winning) holds fields that stand beneath the
@@ -408,7 +408,7 @@ to start a project in an unused location. The project lives in the repository ro
 The branch needs an initial commit, such as a README added when creating the repository.
 
 Click **Save** or press **Ctrl/⌘ + S** to commit changed project files together. The status shows a link to
-the commit. Helium Studio uses `main.md` for the Markdown, `style.css` for the stylesheet, and
+the commit. Umbruch Studio uses `main.md` for the Markdown, `style.css` for the stylesheet, and
 `settings.json` for the name and style settings. These are ordinary files you can edit outside Studio.
 Typing saves a browser draft. If the project files changed on GitHub, compare the two versions before
 opening the GitHub copy or saving the local draft over the version you reviewed.
@@ -547,9 +547,9 @@ The style sidebar offers the fonts built into umbruch: TeX Gyre Termes (Times-li
 the engine would have to be given font data (the WebAssembly build cannot read installed fonts); add them to
 the font options of `public/default-template.js` once it can.
 
-## Helium's limits
+## Umbruch's limits
 
-Helium does not implement all of HTML and CSS, so some things do not render as they would in a browser:
+Umbruch does not implement all of HTML and CSS, so some things do not render as they would in a browser:
 the page is always A4, and there is no letter spacing, `text-transform`, `:has()`, or `string-set`
 (so no running headers taken from the text). Native footnote placement inside tables and columns is
 an [umbruch limitation](https://github.com/manuel-rhdt/umbruch/blob/master/docs/pagination.md#footnotes).

@@ -1107,7 +1107,7 @@
   function applyWorkspace(changes) {
     if (changes.name !== undefined) {
       $("project-name").value = state.name = changes.name;
-      document.title = `${state.name} - Helium Studio`;
+      document.title = `${state.name} - Umbruch Studio`;
     }
     if (templates.some((t) => t.id === changes.templateId)) templateSelect.value = state.templateId = changes.templateId;
     if (changes.styleValues) state.styleValues = { ...changes.styleValues };
@@ -1270,10 +1270,10 @@
   $("project-name").value = state.name;
   $("project-name").oninput = (e) => {
     state.name = e.target.value;
-    document.title = `${state.name} - Helium Studio`;
+    document.title = `${state.name} - Umbruch Studio`;
     contentChanged();
   };
-  document.title = `${state.name} - Helium Studio`;
+  document.title = `${state.name} - Umbruch Studio`;
 
   $("reset-doc").onclick = () => {
     const example = exampleOf(state.templateId);
