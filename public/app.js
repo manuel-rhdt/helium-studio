@@ -5,7 +5,12 @@
   // up: one requested while another is running waits for it, and further requests merge into that one
   // (see compile), so a slow document is recompiled back to back while typing, never once per character.
   const AUTO_COMPILE_DELAY_MS = 30;
-  const GITHUB_CLIENT_ID = "Iv23lifEA6NXMB5ggULz";
+  const GITHUB_CLIENT_ID = "";
+  const EDITOR_FONTS = {
+    geist: '"Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace',
+    recursive: '"Recursive", ui-monospace, SFMono-Regular, Menlo, monospace',
+    lisnoti: '"Lisnoti Code", ui-monospace, SFMono-Regular, Menlo, monospace',
+  };
   const $ = (id) => document.getElementById(id);
   let githubStorage;
 
@@ -19,10 +24,14 @@
     name: saved.name || "Untitled Document",
     source: typeof saved.source === "string" ? saved.source : window.HELIUM_EXAMPLE,
     // the style sheet with its @settings (see styles.js), and the values chosen for those settings
-    template: typeof saved.template === "string" ? saved.template : window.HELIUM_DEFAULT_TEMPLATE,
+    template: HeliumStorage.upgradeTemplate(saved, window.HELIUM_TEMPLATES) ?? window.HELIUM_DEFAULT_TEMPLATE,
     templateId: window.HELIUM_TEMPLATES.some((t) => t.id === saved.templateId) ? saved.templateId : "default",
+    markdownPreprocessing: saved.markdownPreprocessing ?? true,
+    completeHtml: saved.completeHtml ?? (saved.markdownPreprocessing === false),
+    customCss: typeof saved.customCss === "string" ? saved.customCss : "",
     styleValues: saved.styleValues && typeof saved.styleValues === "object" ? saved.styleValues : {},
     layout: saved.layout || "split",
+    editorFont: Object.hasOwn(EDITOR_FONTS, stored.prefs.editorFont) ? stored.prefs.editorFont : "geist",
     editorWidth: saved.editorWidth || null,
     showSidebar: saved.showSidebar ?? true,
     sideTab: ["outline", "files"].includes(saved.sideTab) ? saved.sideTab : "style",
@@ -90,7 +99,7 @@
         else download(href, (await HeliumFonts.embedStylesheet(css)).css, "text/css;charset=utf-8");
         return;
       }
-      const contents = name === "workspace.json"
+      const contents = name === "custom.css" ? state.customCss : name === "workspace.json"
         ? HeliumWorkspace.serialize(state, await assetStorage.get(state.assetEntries ?? []))
         : HeliumWorkspace.files(state)[name];
       download(`${fileStem()}-${name}`, contents);
@@ -132,8 +141,7 @@
 
   // ---------- editor ----------
 
-  // The editor shows the Markdown source, the style template (CSS), or (read-only) the HTML document
-  // generated from both.
+  // The editor shows the source, optional custom CSS, or the generated HTML document (read-only).
   // A narrow screen (a phone) shows one pane at a time and keeps the sidebar in a drawer.
   const narrow = window.matchMedia("(max-width: 760px)");
   // A touch screen gets a plain textarea (see plain-editor.js): CodeMirror's own selection and rendering
@@ -157,8 +165,24 @@
       Tab: (cm) => cm.execCommand(cm.somethingSelected() ? "indentMore" : "insertSoftTab"),
     },
   });
+  const editorFontSelect = $("editor-font");
+  editorFontSelect.value = state.editorFont;
+  function applyEditorFont() {
+    const font = EDITOR_FONTS[state.editorFont];
+    document.documentElement.style.setProperty("--editor-mono", font);
+    editor.refresh();
+    // CodeMirror and the touch editor cache measurements; update them after the web font loads too.
+    if (document.fonts) document.fonts.load(`400 16px ${font}`).then(() => editor.refresh()).catch(() => {});
+  }
+  editorFontSelect.onchange = () => {
+    state.editorFont = editorFontSelect.value;
+    applyEditorFont();
+    persist();
+  };
+  applyEditorFont();
   const markdownDoc = editor.getDoc();
   const cssDoc = plainEditor ? HeliumPlainEditor.Doc(state.template) : CodeMirror.Doc(state.template, "css");
+  const customCssDoc = plainEditor ? HeliumPlainEditor.Doc(state.customCss) : CodeMirror.Doc(state.customCss, "css");
   const htmlDoc = plainEditor ? HeliumPlainEditor.Doc("") : CodeMirror.Doc("", "htmlmixed");
   let sourceView = "markdown";
 
@@ -166,7 +190,7 @@
   // command line uses too). It takes a snapshot, so that an edit during the await cannot change it.
   function buildOutput(stylesheetHref) {
     return HeliumPipeline.build(
-      { source: markdownDoc.getValue(), name: state.name, template: state.template, styleValues: state.styleValues, files: new Map(workspaceAssets) },
+      { source: markdownDoc.getValue(), name: state.name, template: state.template, styleValues: state.styleValues, markdownPreprocessing: state.markdownPreprocessing, completeHtml: state.completeHtml, customCss: state.customCss, files: new Map(workspaceAssets) },
       { stylesheetHref, sourceLines: true },
     );
   }
@@ -216,20 +240,54 @@
     contentChanged();
   });
 
+  customCssDoc.on("change", () => {
+    state.customCss = customCssDoc.getValue();
+    contentChanged();
+  });
+
+  const markdownPreprocessing = $("markdown-preprocessing");
+  const completeHtml = $("complete-html");
+  function updateInputControls() {
+    markdownPreprocessing.checked = state.markdownPreprocessing;
+    completeHtml.checked = state.completeHtml;
+    completeHtml.disabled = state.markdownPreprocessing;
+    if (sourceView === "markdown") editor.setOption("mode", state.markdownPreprocessing ? "helium-markdown" : "htmlmixed");
+    const direct = !state.markdownPreprocessing && state.completeHtml;
+    $("template-controls").disabled = direct;
+    document.querySelector('[data-source="custom-css"]').disabled = direct;
+    if (direct && sourceView === "custom-css") setSourceView("markdown");
+    $("input-description").textContent = direct
+      ? "The HTML is sent directly to Umbruch. Include styles in the document."
+      : "Content is placed in the selected template.";
+  }
+  updateInputControls();
+  markdownPreprocessing.onchange = () => {
+    state.markdownPreprocessing = markdownPreprocessing.checked;
+    updateInputControls();
+    updateOutline();
+    contentChanged();
+  };
+  completeHtml.onchange = () => {
+    state.completeHtml = completeHtml.checked;
+    updateInputControls();
+    contentChanged();
+  };
+
   function setSourceView(view) {
     sourceView = view;
     for (const b of document.querySelectorAll(".source-switch button")) {
       b.classList.toggle("active", b.dataset.source === view);
     }
     const isHtml = view === "html";
-    $("source-tab").textContent = { markdown: "main.md", css: "style.css", html: "document.html" }[view];
+    $("source-tab").textContent = { markdown: "main.md", "custom-css": "Custom CSS", html: "document.html" }[view];
     $("source-hint").textContent = isHtml
-      ? "Export the HTML and its stylesheet from the sidebar"
-      : view === "css"
-        ? "@settings comments define the Style sidebar"
-        : state.githubProject ? "Ctrl/⌘ + S to save" : "";
+      ? "Read-only · export HTML and CSS from the sidebar"
+      : view === "custom-css"
+          ? "Write additional CSS, applied after the template styles"
+        : GITHUB_CLIENT_ID && state.githubProject ? "Ctrl/⌘ + S to save" : "";
     editor.setOption("readOnly", isHtml);
-    editor.swapDoc({ markdown: markdownDoc, css: cssDoc, html: htmlDoc }[view]);
+    editor.swapDoc({ markdown: markdownDoc, "custom-css": customCssDoc, html: htmlDoc }[view]);
+    if (view === "markdown") editor.setOption("mode", state.markdownPreprocessing ? "helium-markdown" : "htmlmixed");
     if (isHtml) refreshHtmlView();
     editor.refresh();
   }
@@ -248,7 +306,7 @@
   function updateOutline() {
     const list = $("outline");
     list.textContent = "";
-    for (const heading of HeliumMarkdown.headings(markdownDoc.getValue())) {
+    for (const heading of state.markdownPreprocessing ? HeliumMarkdown.headings(markdownDoc.getValue()) : []) {
       if (heading.level > 3 || !heading.text) continue;
       const li = document.createElement("li");
       li.className = `level-${heading.level}`;
@@ -300,7 +358,7 @@
     if (!sections.length) {
       const p = document.createElement("p");
       p.className = "side-note";
-      p.textContent = "The style sheet declares no settings. Add a /* @settings */ comment to it (CSS view) to get controls here.";
+      p.textContent = "This template has no settings. You can add a style below or write rules in Custom CSS.";
       panel.appendChild(p);
     }
 
@@ -558,14 +616,12 @@
   templateSelect.onchange = () => {
     const next = templates.find((t) => t.id === templateSelect.value);
     const edited = !templates.some((t) => t.css === state.template);
-    if (edited && !confirm(`Replace your edited style sheet with the template “${next.name}”?`)) {
+    if (edited && !confirm(`Switch to “${next.name}”? This replaces the current template, including any styles you added to it.`)) {
       templateSelect.value = state.templateId;
       return;
     }
-    const showsExample = templates.some((t) => exampleOf(t.id) === markdownDoc.getValue());
     state.templateId = next.id;
     cssDoc.setValue(next.css); // updates state.template and the sidebar through the change handler
-    if (showsExample) markdownDoc.setValue(exampleOf(next.id));
     persist();
   };
 
@@ -1111,7 +1167,13 @@
     }
     if (templates.some((t) => t.id === changes.templateId)) templateSelect.value = state.templateId = changes.templateId;
     if (changes.styleValues) state.styleValues = { ...changes.styleValues };
+    if (typeof changes.markdownPreprocessing === "boolean" || changes.source !== undefined) {
+      state.markdownPreprocessing = changes.markdownPreprocessing ?? true;
+      state.completeHtml = changes.completeHtml ?? (changes.markdownPreprocessing === false);
+      updateInputControls();
+    }
     if (changes.template !== undefined) cssDoc.setValue(changes.template);
+    if (changes.customCss !== undefined) customCssDoc.setValue(changes.customCss);
     if (changes.source !== undefined) markdownDoc.setValue(changes.source);
     panelKey = null;
     buildStylePanel();
@@ -1255,7 +1317,7 @@
     event.target.value = "";
     if (!list.length) return;
     try {
-      const changes = HeliumWorkspace.parse(await Promise.all(list.map(async (f) => ({ name: f.name, text: await f.text() }))));
+      const changes = HeliumWorkspace.parse(await Promise.all(list.map(async (f) => ({ name: f.name, text: await f.text() }))), { cssAsCustom: true });
       if (!confirm(`Replace parts of the current document with ${list.map((f) => f.name).join(", ")}?`)) return;
       if (changes.assets) {
         await assetReady;
@@ -1607,7 +1669,7 @@
           await assetReady;
           const next = {
             name, source: "", template: window.HELIUM_DEFAULT_TEMPLATE,
-            templateId: "default", styleValues: {}, ...HeliumWorkspace.parse(files),
+            templateId: "default", styleValues: {}, markdownPreprocessing: true, completeHtml: false, customCss: "", ...HeliumWorkspace.parse(files),
           };
           const nextAssets = next.assets && !assets.length ? next.assets : assets;
           const untouched = !state.githubProject && state.name === "Untitled Document" &&

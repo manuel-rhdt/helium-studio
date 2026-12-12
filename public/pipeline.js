@@ -150,7 +150,16 @@
   // `options.sourceLines` marks the blocks with their source lines (the GPU preview), and
   // `options.citationLoaders` replaces how citeproc-js, BibTeX and the CSL files are loaded (Node).
   // The problems of the document (front matter that is not valid YAML, citations) are returned as `errors`.
-  async function build({ source, name, template, styleValues, files = new Map() }, options = {}) {
+  async function build({ source, name, template, styleValues, markdownPreprocessing = true, completeHtml = !markdownPreprocessing, customCss = "", files = new Map() }, options = {}) {
+    if (!markdownPreprocessing) {
+      if (completeHtml) return { html: source, css: "", errors: [], references: [] };
+      const output = styles.documentParts(`<main>
+${source}
+</main>
+`, template, { ...styleValues },
+        name, "en", options.stylesheetHref, customCss);
+      return { ...output, errors: [], references: [] };
+    }
     const frontMatter = markdown.splitFrontMatter(source);
     applyDefaults(frontMatter, files);
     let citations;
@@ -184,7 +193,7 @@
     const { meta } = parts.model;
     const errors = [...parts.errors];
     const html = shell(parts, meta, files, errors);
-    const extraCss = documentCss(meta, files, errors, references);
+    const extraCss = documentCss(meta, files, errors, references) + "\n" + customCss;
     for (const [kind, entries] of [["template", listOf(meta.template)], ["defaults", listOf(frontMatter.defaultsUsed)],
       ["bibliography", listOf(meta.bibliography)], ["csl", listOf(meta.csl)]]) {
       for (const entry of entries) {

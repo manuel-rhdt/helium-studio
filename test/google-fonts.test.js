@@ -53,6 +53,22 @@ test("embed adds @font-face rules only for the families that the style names", a
   assert.match(html, /<style>\n@font-face/);
 });
 
+test("font discovery handles empty strings, comments and either kind of quotes", () => {
+  const css = `/* unmatched " and ' */ p::before { content: ""; } p { font-family: "Lato", sans-serif; }\n` +
+    `a::after { content: '"'; } b { font-family: 'Cardo', serif; }`;
+  assert.deepEqual(HeliumFonts.familiesIn(css).map((family) => family.family), ["Lato", "Cardo"]);
+});
+
+test("the actual default template discovers the selected document font", async () => {
+  require("../public/default-template.js");
+  const html = HeliumStyles.buildDocument("<p>A paragraph.</p>", globalThis.HELIUM_DEFAULT_TEMPLATE,
+    { "body-font": '"Lato", sans-serif' }, "test");
+  const { html: embedded, warnings } = await HeliumFonts.embed(html, { fetch: okFetch() });
+  assert.deepEqual(warnings, []);
+  assert.equal((embedded.match(/@font-face/g) || []).length, 4);
+  assert.match(embedded, /font-family: "Lato"; font-weight: 400; font-style: normal; src: url\(data:font\/ttf;base64,/);
+});
+
 test("a document without a Google font is returned unchanged and fetches nothing", async () => {
   const doc = page('body { font-family: "TeX Gyre Termes", serif; }');
   const urls = [];

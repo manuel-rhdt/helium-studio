@@ -11,6 +11,20 @@ id: layout
 settings:
   - title: "The front matter holds the title, the authors (with affiliation and email) and the abstract; they span the page above the columns."
     type: info-text
+  - id: article-page-size
+    title: Page size
+    type: variable-select
+    default: A4
+    options:
+      - { label: A4, value: A4 }
+      - { label: US Letter, value: letter }
+  - id: article-page-number
+    title: Page numbers
+    type: variable-select
+    default: counter(page)
+    options:
+      - { label: Bottom center, value: counter(page) }
+      - { label: None, value: none }
   - id: columns
     title: Columns
     type: variable-select
@@ -25,7 +39,7 @@ settings:
   - id: column-gap
     title: Column gap
     type: variable-number
-    default: 6
+    default: 7
     min: 2
     max: 20
     step: 0.5
@@ -37,7 +51,7 @@ settings:
   - id: margin
     title: Page margins
     type: variable-number
-    default: 18
+    default: 20
     min: 10
     max: 40
     format: mm
@@ -60,7 +74,7 @@ settings:
   - id: size
     title: Font size
     type: variable-number
-    default: 10
+    default: 10.5
     min: 8
     max: 12
     step: 0.5
@@ -68,10 +82,25 @@ settings:
   - id: line-height
     title: Line height
     type: variable-number
-    default: 1.25
+    default: 1.3
     min: 1
     max: 2
     step: 0.05
+  - id: paragraph-spacing
+    title: Paragraph spacing (without indent)
+    type: variable-number
+    default: 0.6
+    min: 0
+    max: 2
+    step: 0.1
+    format: em
+  - id: article-alignment
+    title: Text alignment
+    type: variable-select
+    default: justify
+    options:
+      - { label: Justified, value: justify }
+      - { label: Left, value: left }
   - id: indent
     title: Paragraph indent
     type: class-toggle
@@ -87,8 +116,9 @@ settings:
 */
 
 @page {
+  size: var(--article-page-size);
   margin: var(--margin);
-  @bottom-center { content: counter(page); font-family: var(--font); font-size: 9pt; }
+  @bottom-center { content: var(--article-page-number); font-family: var(--font); font-size: 9pt; }
 }
 
 body {
@@ -120,9 +150,9 @@ header .abstract {
 }
 header .abstract p { font-size: inherit; text-align: justify; margin: 0; }
 
-p { margin: 0; text-align: justify; }
+p { margin: 0; text-align: var(--article-alignment); }
 body.indent main p + p { text-indent: 1.2em; }
-body:not(.indent) main p { margin-bottom: 0.6em; }
+body:not(.indent) main p { margin-bottom: var(--paragraph-spacing); }
 strong, b { font-weight: bold; }
 em, i { font-style: italic; }
 a { color: #1a4d8f; text-decoration: none; }

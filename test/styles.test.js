@@ -105,7 +105,7 @@ test("the default template reflects the settings", () => {
     "body-font": '"TeX Gyre Heros", sans-serif',
     "link-underline": false,
   });
-  assert.match(css, /@page \{\n  margin: 30mm 25mm 25mm 25mm;/);
+  assert.match(css, /@page \{\n  size: A4;\n  margin: 30mm 25mm 25mm 25mm;/);
   assert.match(css, /--body-font: "TeX Gyre Heros", sans-serif;/);
   assert.match(css, /\/\* Document defaults \*\/\nbody \{\n  font-family: "TeX Gyre Heros", sans-serif;\n  font-size: 11pt;/);
   assert.ok(!/--heading-font/.test(css), "the heading font is unset and writes nothing");
@@ -225,8 +225,8 @@ test("a style group can size in em, which follows the size of its parent", () =>
 test("the document defaults of the default template scale the rest of the document", () => {
   const { sections } = styles.parseTemplate(TEMPLATE);
   const defaults = sections.find((s) => s.name === "Document defaults");
-  assert.deepEqual(defaults.settings.filter((x) => /^(link|paragraph)/.test(x.id)).map((x) => x.id), ["paragraph-gap", "link-color", "link-underline"]);
-  const sizes = sections.flatMap((s) => s.settings).filter((x) => /-(size|scale)$/.test(x.id) && x.id !== "body-size");
+  assert.deepEqual(defaults.settings.filter((x) => /^(link|paragraph)/.test(x.id)).map((x) => x.id), ["paragraph-gap", "paragraph-indent", "link-color", "link-underline"]);
+  const sizes = sections.flatMap((s) => s.settings).filter((x) => /-(size|scale)$/.test(x.id) && x.id !== "body-size" && x.id !== "document-page-size");
   for (const setting of sizes) assert.ok(setting.format === "em" || /^h\d-scale$/.test(setting.id), `${setting.id} is relative to the root size`);
   const css = styles.build(TEMPLATE, { "body-size": 14 }).css;
   assert.match(css, /h1 \{ font-size: calc\(var\(--body-size, 12pt\) \* var\(--h1-scale\)\); \}/);

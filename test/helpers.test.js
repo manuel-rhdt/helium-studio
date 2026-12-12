@@ -19,6 +19,16 @@ test("an exported workspace is imported again", () => {
   assert.throws(() => workspace.parse([{ name: "x.json", text: "{}" }]));
 });
 
+test("the editor imports CSS as custom rules while retaining older workspace imports", () => {
+  const css = { name: "style.css", text: "p { color: red }" };
+  assert.deepEqual(workspace.parse([css], { cssAsCustom: true }), { customCss: css.text });
+  const doc = { name: "n", source: "# a", template: css.text, templateId: "default", styleValues: {}, customCss: "h1 { color: blue }" };
+  const files = workspace.files(doc);
+  const oldExport = ["main.md", "style.css", "settings.json"].map((name) => ({ name, text: files[name] }));
+  assert.deepEqual(workspace.parse(oldExport, { cssAsCustom: true }), doc);
+  assert.deepEqual(workspace.parse([{ name: "workspace.json", text: files["workspace.json"] }], { cssAsCustom: true }), doc);
+});
+
 test("lines and places in the preview, from given heights", () => {
   const points = [{ line: 2, y: 100 }, { line: 4, y: 300 }];
   const yOf = (p) => p.y;

@@ -97,6 +97,21 @@ test("renders every font of the default template, without warnings about its sty
   }
 });
 
+test("the document font setting selects the requested built-in face", needsWasm, async () => {
+  require("../public/default-template.js");
+  const styles = require("../public/styles.js");
+  for (const [value, expected] of [
+    ['"TeX Gyre Termes", serif', /TeXGyreTermes-Regular/],
+    ['"TeX Gyre Heros", sans-serif', /TeXGyreHeros-Regular/],
+    ['"TeX Gyre Cursor", monospace', /TeXGyreCursor-Regular/],
+  ]) {
+    const html = styles.buildDocument("<p>A paragraph of ordinary text.</p>", globalThis.HELIUM_DEFAULT_TEMPLATE, { "body-font": value }, "t");
+    const { pdf, error } = await render(html);
+    assert.equal(error, undefined);
+    assert.match(pdfText(pdf), expected, value);
+  }
+});
+
 test("the example of every template renders without warnings", needsWasm, async () => {
   global.window ??= {};
   require("../public/example.js");
@@ -113,6 +128,23 @@ test("the example of every template renders without warnings", needsWasm, async 
     assert.equal(error, undefined, template.id);
     assert.ok(isPdf(pdf), template.id);
     assert.equal(log, "", template.id);
+  }
+});
+
+test("template page-size options reach every page of the rendered PDF", needsWasm, async () => {
+  require("../public/default-template.js");
+  for (const file of ["letter", "article", "report"]) require(`../public/templates/${file}.js`);
+  const styles = require("../public/styles.js");
+  for (const [id, setting] of [["default", "document-page-size"], ["article", "article-page-size"], ["report", "report-page-size"]]) {
+    const template = globalThis.HELIUM_TEMPLATES.find((t) => t.id === id);
+    const html = styles.buildDocument("<header><h1 class=\"title\">Title</h1></header><main><p>Text.</p></main>",
+      template.css, { [setting]: "letter" }, "t");
+    const { pdf, error, log } = await render(html);
+    assert.equal(error, undefined, id);
+    assert.equal(log, "", id);
+    const boxes = [...pdfText(pdf).matchAll(/\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)\s*\]/g)];
+    assert.ok(boxes.length, `${id}: page dimensions exist`);
+    for (const box of boxes) assert.deepEqual(box.slice(1).map(Number), [612, 792], id);
   }
 });
 

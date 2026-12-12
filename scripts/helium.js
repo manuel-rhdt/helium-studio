@@ -69,6 +69,9 @@ async function readWorkspace(folder) {
     name: changes.name || path.basename(path.resolve(folder)),
     template,
     styleValues: changes.styleValues ?? {},
+    markdownPreprocessing: changes.markdownPreprocessing ?? true,
+    completeHtml: changes.completeHtml ?? (changes.markdownPreprocessing === false),
+    customCss: changes.customCss ?? "",
     files: await readAssets(folder, assets),
   };
 }

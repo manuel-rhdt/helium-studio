@@ -2,9 +2,10 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const codeMirror = require("codemirror/addon/runmode/runmode.node.js");
 
-for (const mode of ["xml", "javascript", "css", "htmlmixed", "markdown", "clike", "php"]) {
+for (const mode of ["xml", "javascript", "css", "htmlmixed", "markdown", "yaml", "clike", "php"]) {
   require(`codemirror/mode/${mode}/${mode}.js`);
 }
+require("codemirror/addon/mode/overlay.js");
 require("../public/editor-markdown.js")(codeMirror);
 
 function tokens(source) {
@@ -42,4 +43,15 @@ test("the editor uses C#, PHP, and JavaScript modes in tagged Markdown fences", 
 
 test("Markdown strikethrough is highlighted outside code fences", () => {
   assert.ok(tokens("~~Dismissed~~").some(({ text, styles }) => text.includes("Dismissed") && styles.includes("strikethrough")));
+});
+
+test("front matter and math are highlighted without treating code as math", () => {
+  const source = ["---", "title: Example", "---", "", "Inline $x^2$ and \\$5.", "",
+    "$$", "\\int_0^1 x dx", "$$", "", "`$x$`", "", "```js", "const price = '$10$';", "```", "", "## After"].join("\n");
+  const result = tokens(source);
+  assert.ok(result.some(({ text, styles, line }) => line === 1 && text.includes("title") && styles.includes("atom")));
+  assert.ok(result.some(({ text, styles, line }) => line === 4 && text.includes("$x^2$") && styles.includes("math")));
+  assert.ok(result.some(({ styles, line }) => line === 7 && styles.includes("math")));
+  assert.ok(!result.some(({ styles, line }) => [10, 13].includes(line) && styles.includes("math")));
+  assert.ok(result.some(({ styles, line }) => line === 16 && styles.includes("header-2")));
 });

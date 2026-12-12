@@ -20,6 +20,13 @@ settings:
     type: variable-text
     quotes: true
     default: ""
+  - id: report-title-size
+    title: Title size
+    type: variable-number
+    default: 2.3
+    min: 1.5
+    max: 3.5
+    step: 0.1
 */
 
 /* @settings
@@ -73,7 +80,19 @@ settings:
   - id: accent
     title: Accent color
     type: variable-color
-    default: '#1f4e79'
+    default: '#333333'
+  - id: report-paragraph-spacing
+    title: Paragraph spacing
+    type: variable-number
+    default: 0.7
+    min: 0
+    max: 2
+    step: 0.1
+    format: em
+  - id: report-hyphenate
+    title: Automatic hyphenation
+    type: class-toggle
+    default: true
 */
 
 /* @settings
@@ -88,6 +107,34 @@ settings:
     title: Each section on a new page
     type: class-toggle
     default: false
+  - id: report-page-size
+    title: Page size
+    type: variable-select
+    default: A4
+    options:
+      - { label: A4, value: A4 }
+      - { label: US Letter, value: letter }
+  - id: report-page-number
+    title: Page numbers
+    type: variable-select
+    default: counter(page)
+    options:
+      - { label: Bottom right, value: counter(page) }
+      - { label: None, value: none }
+  - id: report-margin-top
+    title: Top margin
+    type: variable-number
+    default: 25
+    min: 15
+    max: 45
+    format: mm
+  - id: report-margin-bottom
+    title: Bottom margin
+    type: variable-number
+    default: 25
+    min: 15
+    max: 45
+    format: mm
   - id: margin-inner
     title: Left margin
     type: variable-number
@@ -105,7 +152,8 @@ settings:
 */
 
 @page {
-  margin: 25mm var(--margin-outer) 25mm var(--margin-inner);
+  size: var(--report-page-size);
+  margin: var(--report-margin-top) var(--margin-outer) var(--report-margin-bottom) var(--margin-inner);
   @top-right {
     content: var(--running-header);
     font-family: var(--heading-font);
@@ -115,7 +163,7 @@ settings:
     padding-bottom: 3mm;
   }
   @bottom-right {
-    content: counter(page);
+    content: var(--report-page-number);
     font-family: var(--heading-font);
     font-size: 8.5pt;
     color: #666666;
@@ -143,7 +191,7 @@ header .title {
   margin: 0 0 4mm 0;
   padding-bottom: 4mm;
   border-bottom: 1.5pt solid var(--accent);
-  font-size: calc(var(--size) * 2.4);
+  font-size: calc(var(--size) * var(--report-title-size));
   line-height: 1.1;
   font-weight: bold;
   color: var(--accent);
@@ -157,14 +205,15 @@ header .abstract {
   margin: 14mm 0 0 0;
   padding: 4mm 5mm;
   border-left: 2pt solid var(--accent);
-  background-color: #f2f5f9;
+  background-color: #f3f3f2;
   font-family: var(--font);
 }
 header .abstract::before { content: "Summary"; display: block; font-family: var(--heading-font); font-weight: bold; color: var(--accent); margin-bottom: 1.5mm; }
 header .abstract p { margin: 0 0 0.5em 0; text-align: var(--align); }
 header .abstract > p:first-child::before { content: none; }
 
-p { margin: 0 0 0.7em 0; text-align: var(--align); hyphens: auto; }
+p { margin: 0 0 var(--report-paragraph-spacing) 0; text-align: var(--align); }
+body.report-hyphenate p { hyphens: auto; }
 li { text-align: var(--align); }
 strong, b { font-weight: bold; }
 em, i { font-style: italic; }
@@ -195,7 +244,7 @@ ul, ol { margin: 0 0 0.7em 0; padding-left: 1.5em; }
 blockquote {
   margin: 0 0 0.7em 0;
   padding: 1mm 0 1mm 4mm;
-  border-left: 2pt solid #c8d3e0;
+  border-left: 2pt solid #cccccc;
   color: #444444;
 }
 math[display="block"] { margin-top: 0.6em; margin-bottom: 0.6em; }
@@ -207,16 +256,16 @@ code { font-family: "TeX Gyre Cursor", monospace; font-size: calc(var(--size) * 
   line-height: 1.3;
   margin: 0 0 0.8em 0;
   padding: 3mm;
-  background-color: #f2f5f9;
+  background-color: #f3f3f2;
   border-left: 2pt solid var(--accent);
   text-align: left;
 }
 
 table { border-collapse: collapse; margin: 0.4em 0 1em 0; font-size: calc(var(--size) * 0.92); }
 th { font-family: var(--heading-font); text-align: left; color: #ffffff; background-color: var(--accent); padding: 2pt 8pt; }
-td { padding: 2pt 8pt; border-bottom: 0.5pt solid #c8d3e0; }
+td { padding: 2pt 8pt; border-bottom: 0.5pt solid #cccccc; }
 img { max-width: 100%; }
-hr { border: none; border-top: 0.5pt solid #c8d3e0; margin: 1em 0; }
+hr { border: none; border-top: 0.5pt solid #cccccc; margin: 1em 0; }
 ` + (root.HELIUM_BLOCKS_CSS ?? ""),
     example: String.raw`---
 title: Project Gauss
